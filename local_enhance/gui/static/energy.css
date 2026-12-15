@@ -1,0 +1,60 @@
+.energy {
+  min-width: 0;
+  container-type: inline-size;
+  padding: var(--space-4) var(--space-6);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.energy[hidden] { display: none; }
+.energy .caption { margin: var(--space-1) 0 0; }
+.energy-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.energy-head h3 { margin: 0; font: 600 var(--fs-h3)/var(--lh-h3) var(--font-serif); letter-spacing: var(--tr-h3); }
+.energy-head h4 { margin: 0; font-size: var(--fs-sm); font-weight: 600; }
+.energy-status { color: var(--ink-2); background: var(--surface-2); font-size: var(--fs-caption); padding: 3px var(--space-2); border-radius: var(--radius-pill); }
+.energy-status[data-status="accepted"] { color: var(--good); }
+.energy-status:is([data-status="unverified"], [data-status="test"]) { color: var(--critical); }
+.energy-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(146px, 100%), 1fr)); gap: var(--space-3); margin: var(--space-4) 0; }
+.energy-metrics dt { color: var(--ink-2); font-size: var(--fs-caption); }
+.energy-metrics dd { margin: var(--space-1) 0 0; font: 600 1.1rem/1.35 var(--font-mono); letter-spacing: -.03em; }
+.energy-bars { border-top: 1px solid var(--line); padding: var(--space-3) 0 var(--space-4); }
+.energy-bar {
+  display: grid; align-items: center; gap: var(--space-3); margin-top: var(--space-2);
+  grid-template-columns: minmax(116px, 26%) 1fr minmax(105px, auto) 80px;
+  font: var(--fs-sm)/1.5 var(--font-mono); text-align: right;
+}
+.energy-bar > :first-child { text-align: left; font-family: var(--font-sans); }
+.energy-bar > :last-child { color: var(--ink-2); }
+.energy-bar b { font-weight: 500; }
+.energy-track, .energy-track > span { display: block; height: 8px; background: var(--surface-2); border-radius: var(--radius-pill); }
+.energy-track > span { width: 0; background: var(--accent); }
+.energy-bar[data-kind="radiation"] .energy-track > span { background: var(--s2); }
+.energy-bar[data-kind="liquid"] .energy-track > span { background: var(--s1); }
+.energy-bar[data-reverse] .energy-track > span { margin-left: auto; background: var(--critical); }
+.energy-details { border-top: 1px solid var(--line); padding-top: var(--space-1); }
+.energy details { padding: 0; }
+.energy summary { display: list-item; width: fit-content; padding-block: var(--space-2); color: var(--accent); font-size: var(--fs-caption); font-weight: 600; cursor: pointer; }
+.energy details[open] { padding-bottom: var(--space-2); }
+.energy-table { overflow-x: auto; overscroll-behavior-inline: contain; }
+.energy table { width: 100%; border-collapse: collapse; font-size: var(--fs-caption); }
+.energy :is(td,th) { text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); padding: var(--space-2); }
+.energy th { font-weight: 500; color: var(--ink-2); background: var(--surface-2); }
+.energy td { font-family: var(--font-mono); }
+.energy :is(td,th):first-child { text-align: left; white-space: normal; min-width: 96px; font-family: var(--font-sans); }
+#audit-energy { margin-top: var(--space-3); padding: var(--space-3); }
+@container (max-width: 530px) {
+  .energy-bar { grid-template-columns: 1fr auto auto; gap: var(--space-1) var(--space-2); font-size: var(--fs-caption); }
+  .energy-track { grid-area: 2 / 1 / auto / -1; }
+  .energy-metrics { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .energy-metrics dd { font-size: .95rem; }
+}
+@media (max-width: 620px) { .energy { padding: var(--space-4); } }
+@media (pointer: coarse) { .energy summary { min-height: 44px; align-content: center; } }
+.energy-head h3 { margin-right: auto; }
+.energy-switch:not(:empty) { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-bottom: var(--space-3); }
+.energy-switch button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.energy-trace canvas { display: block; width: 100%; height: 165px; }
+.energy-trace input { width: 100%; margin: 0; accent-color: var(--accent); }
+.energy-trace output { color: var(--ink-2); font: var(--fs-caption)/1.5 var(--font-mono); }
+.energy-legend { display: flex; justify-content: center; flex-wrap: wrap; gap: var(--space-3); font-size: var(--fs-caption); }
+.energy-legend span::before { content: ""; display: inline-block; height: 3px; width: 16px; margin: 0 6px 3px 0; background: var(--series); }

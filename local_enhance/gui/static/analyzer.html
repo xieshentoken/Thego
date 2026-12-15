@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23223C5B'/%3E%3Crect x='6' y='19' width='20' height='5' rx='1.2' fill='%23fff'/%3E%3Crect x='7' y='8' width='2.6' height='11' rx='1' fill='%23fff'/%3E%3Crect x='12.4' y='8' width='2.6' height='11' rx='1' fill='%23fff'/%3E%3Crect x='17.8' y='8' width='2.6' height='11' rx='1' fill='%23fff'/%3E%3Crect x='23.2' y='8' width='2.6' height='11' rx='1' fill='%23fff'/%3E%3C/svg%3E">
+  <title>Results Analyzer · Thego</title>
+  <link rel="stylesheet" href="/static/app.css?v=23">
+  <link rel="stylesheet" href="/static/analyzer.css?v=14">
+  <script defer src="/static/select_label.js"></script>
+  <script defer src="/static/preview3d.js"></script>
+  <script defer src="/static/analyzer_data.js?v=14"></script>
+  <script defer src="/static/analyzer_cache.js?v=14"></script>
+  <script defer src="/static/analyzer_slice_session.js?v=14"></script>
+  <script defer src="/static/analyzer_previews.js?v=14"></script>
+  <script defer src="/static/analyzer_gallery.js?v=14"></script>
+  <script defer src="/static/analyzer_picker.js?v=14"></script>
+  <script defer src="/static/analyzer_sources.js?v=14"></script>
+  <script defer src="/static/analyzer_slice_plot.js?v=14"></script>
+  <script defer src="/static/analyzer_plot.js?v=14"></script>
+  <script defer src="/static/analyzer_webgl.js?v=14"></script>
+  <script defer src="/static/analyzer_colours.js?v=14"></script>
+  <script defer src="/static/analyzer_view.js?v=14"></script>
+  <script defer src="/static/analyzer_export.js?v=14"></script>
+  <script defer src="/static/analyzer_slice.js?v=14"></script>
+  <script defer src="/static/analyzer_slice_controller.js?v=14"></script>
+  <script defer src="/static/analyzer.js?v=14"></script>
+</head>
+<body id="analyzer">
+  <header class="ra-header">
+    <div class="ra-brand">
+      <div class="logo-tile" aria-hidden="true">
+        <svg viewBox="0 0 22 22" fill="currentColor"><rect x="2" y="13" width="18" height="5" rx="1.2"/>
+          <rect x="3" y="3" width="2.4" height="11" rx="1"/><rect x="7.9" y="3" width="2.4" height="11" rx="1"/>
+          <rect x="12.8" y="3" width="2.4" height="11" rx="1"/><rect x="17.6" y="3" width="2.4" height="11" rx="1"/>
+        </svg>
+      </div>
+      <h1 class="brand-name">Results Analyzer</h1>
+    </div>
+    <div class="segmented" id="mode" role="group" aria-label="Analysis mode">
+      <button type="button" data-mode="single" aria-pressed="true">Single</button>
+      <button type="button" data-mode="compare" aria-pressed="false">Compare</button>
+      <button type="button" data-mode="difference" aria-pressed="false">Difference</button>
+    </div>
+    <div class="ra-actions">
+      <button class="act ghost sm ra-square" data-icon="theme" title="Toggle theme" aria-label="Toggle theme" id="theme"></button>
+      <button type="button" class="act sm primary" id="export" data-icon="save" title="Export this view or a result package" aria-haspopup="dialog" disabled>Export</button>
+    </div>
+  </header>
+  <div class="ra-sources" id="sources">
+    <button class="act sm ra-square" id="left-toggle" data-icon="left" aria-controls="selection" title="Fields and geometry" aria-label="Fields and geometry" aria-expanded="true"></button>
+    <div class="ra-source">
+      <button class="ra-source-choice" id="source-a" aria-haspopup="dialog">
+        <span class="ra-key">A</span><span class="ra-choice">From project</span><span data-icon="down"></span>
+      </button>
+      <button class="act ghost sm ra-square" id="parent-a" data-icon="parent" title="Parent or linked analysis A" aria-label="Parent or linked analysis A" hidden></button>
+    </div>
+    <button class="act ghost sm ra-square" id="swap" data-icon="swap" title="Swap reference and candidate" aria-label="Swap reference and candidate" hidden></button>
+    <div class="ra-source" id="candidate" hidden>
+      <button class="ra-source-choice" id="source-b" aria-haspopup="dialog">
+        <span class="ra-key">B</span><span class="ra-choice">From project</span><span data-icon="down"></span>
+      </button>
+      <button class="act ghost sm ra-square" id="parent-b" data-icon="parent" title="Parent or linked analysis B" aria-label="Parent or linked analysis B" hidden></button>
+    </div>
+    <button class="act sm ra-square" id="right-toggle" data-icon="right" aria-controls="inspector" title="Inspector" aria-label="Inspector" aria-expanded="true"></button>
+  </div>
+  <div class="ra-body">
+    <aside id="selection" aria-label="Fields and geometry" tabindex="-1">
+      <section class="ra-stack">
+        <div class="ra-row"><h2>Field</h2><div class="ra-actions">
+          <button class="act ghost sm ra-square" id="reset" data-icon="reset" title="Reset view and selection" aria-label="Reset view and selection"></button>
+          <button class="act ghost sm ra-square" data-dismiss-panel data-icon="x" title="Close fields and geometry" aria-label="Close fields and geometry"></button>
+        </div></div>
+        <label class="ra-label">Scope<select class="select" id="scope"></select></label>
+        <label class="ra-label">Quantity<select class="select" id="field"></select></label>
+        <label class="ra-label" id="side-label" hidden>Observation side<select class="select" id="side"></select></label>
+        <label class="ra-check" id="flux-label" hidden>
+          <input type="checkbox" id="heat-flux" aria-describedby="field-hint">Heat flux arrows
+        </label>
+        <div class="caption" id="field-hint" hidden></div>
+      </section>
+      <section class="ra-stack">
+        <div class="ra-row"><h2>Geometry</h2><span class="caption" id="selection-count"></span></div>
+        <input type="search" class="input" id="filter" placeholder="Find a part or face" aria-label="Filter geometry">
+        <div class="ra-tree" id="tree" role="group" aria-label="Geometry"></div>
+        <div class="ra-toolgroup ra-geometry-actions" role="group" aria-label="Part visibility">
+          <button type="button" id="all" title="Show all parts in this scope" aria-label="Show all parts" hidden>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m1 5 7-3.5L15 5 8 8.5ZM1 8l7 3.5L15 8M1 11l7 3.5 7-3.5"/></svg><span>All</span>
+          </button>
+          <button type="button" id="isolate" title="Fit the highlighted part · Double-click a name to isolate" aria-label="Isolate" disabled>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5V2h3m6 0h3v3m0 6v3h-3m-6 0H2v-3"/><rect x="5" y="5" width="6" height="6" rx="1" fill="currentColor" stroke="none"/></svg><span>Isolate</span>
+          </button>
+          <button type="button" id="restore" title="Restore selection, layout and camera before isolation" aria-label="Restore" disabled>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3 2 7l4 4M2 7h7a5 5 0 0 1 5 5v1"/></svg><span>Restore</span>
+          </button>
+        </div>
+      </section>
+      <details id="display" open>
+        <summary>Display</summary>
+        <div class="ra-stack">
+          <div class="ra-row">
+            <span class="caption">Range</span>
+            <div class="ra-toolgroup" id="ranges" role="group" aria-label="Colour range">
+              <button type="button" data-range="global" title="Global range · All parts with this quantity in the current scope" aria-label="Global range" aria-pressed="true">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><ellipse cx="8" cy="8" rx="3" ry="6.5"/><path d="M1.5 8h13"/></svg><span>Global</span>
+              </button>
+              <button type="button" data-range="visible" title="Visible range · Rescale to the parts currently shown" aria-label="Visible range" aria-pressed="false">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 8Q8-2 15 8 8 18 1 8Z"/><circle cx="8" cy="8" r="2.2"/></svg><span>Visible</span>
+              </button>
+            </div>
+          </div>
+          <label class="ra-check"><input type="checkbox" id="edges">Mesh edges</label>
+          <label class="ra-check"><input type="checkbox" id="extrema">Mark extrema</label>
+          <label id="deform-label" class="ra-label" hidden>Deformation ×<input class="input num" type="number" id="deform" value="0" min="0" max="10000" step="any"></label>
+          <div id="vectors" class="ra-stack" hidden>
+            <label class="ra-check" id="vector-label"><input type="checkbox" id="arrows" checked>Show arrows</label>
+            <label class="ra-check" title="Maintain full vector overlays during navigation using the CPU"><input type="checkbox" id="live-arrows">Keep while moving</label>
+            <label class="ra-label">Arrow density<select id="density" class="select">
+              <option value="sparse">Sparse</option><option value="auto" selected>Auto</option><option value="all">All visible</option>
+            </select></label>
+            <label class="ra-label"><span class="ra-row">Arrow scale <output id="scale-value">1×</output></span><input id="scale" type="range" min="0.1" max="4" step="0.1" value="1"></label>
+          </div>
+          <label class="ra-label"><span class="ra-row">3D navigation <output id="render-status" for="renderer"></output></span>
+            <select id="renderer" class="select" aria-label="3D navigation" title="Auto uses WebGL 2 for opaque surfaces. Probes and exports use the CPU.">
+              <option value="auto">Auto</option><option value="cpu">CPU only</option>
+            </select>
+          </label>
+        </div>
+      </details>
+    </aside>
+    <main class="ra-main" id="workspace">
+      <div id="message" class="ra-alert" role="status" hidden></div>
+      <div class="ra-toolbar">
+        <div class="ra-toolgroup" id="tools" role="group" aria-label="Pointer tool">
+          <button data-tool="orbit" data-icon="orbit" aria-pressed="true" title="Orbit · Drag to rotate, scroll to zoom" aria-label="Orbit"></button>
+          <button data-tool="pan" data-icon="pan" aria-pressed="false" title="Pan · Drag to move, or Shift-drag with any tool" aria-label="Pan"></button>
+          <button data-tool="probe" data-icon="probe" aria-pressed="false" title="Probe · Hover to preview, click to pin a sample" aria-label="Probe" aria-controls="probe-section"></button>
+        </div>
+        <div class="ra-toolgroup" id="views" role="group" aria-label="View direction">
+          <button data-view="fit" data-icon="fit" title="Fit visible parts to the view" aria-label="Fit to view"></button>
+          <button data-view="iso" title="Reset to the 3D view">3D</button><button data-view="top" title="Top view">Top</button><button data-view="front" title="Front view">Front</button><button data-view="side" title="Side view">Side</button>
+          <select class="select" id="view-menu" aria-label="View direction">
+            <option value="" disabled selected>View</option>
+            <option value="iso">3D</option><option value="top">Top</option><option value="front">Front</option><option value="side">Side</option>
+          </select>
+          <button id="cut" type="button" aria-label="Slice" aria-expanded="false" aria-haspopup="dialog" aria-controls="slice-panel" title="Slice · Inspect a cross-section" hidden>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 6V3H13v3M3.5 10v3H13v-3M1 9.5h11.5L15 6.5H3.5Z"/></svg><span>Slice</span>
+          </button>
+        </div>
+        <div class="ra-toolgroup" id="projection" role="group" aria-label="Camera projection">
+          <button data-projection="orthographic" title="Orthographic projection" aria-label="Orthographic projection" aria-pressed="true">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><path d="M2.5 6.5h7v7h-7zm4-4h7v7m0 0-4 4m0-7 4-4m-11 4 4-4"/></svg>
+          </button>
+          <button data-projection="perspective" title="Perspective projection" aria-label="Perspective projection" aria-pressed="false">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><path d="M2.5 5.5h8v8h-8zm2-2h9v7m0 0-3 3m0-8 3-2m-11 2 2-2"/></svg>
+          </button>
+        </div>
+        <label class="ra-toolgroup ra-opacity" title="Model opacity · Probe reads the front surface">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11Z" fill="currentColor" stroke="none"/></svg>
+          <input id="opacity" type="range" min="0" max="100" step="1" value="100" aria-label="Model opacity">
+          <output id="opacity-value" for="opacity">100%</output>
+        </label>
+        <div class="ra-toolgroup" id="notice-tools" hidden>
+          <button type="button" id="notice-toggle" title="Result notices" aria-label="Result notices" popovertarget="notices">
+            <svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.5"/><path d="M8 4.5v4.2M8 11.3v.1"/>
+            </svg>
+          </button>
+          <section id="notices" popover="auto" aria-label="Result notices">
+            <strong>Result notices</strong>
+            <ul id="notice-list"></ul>
+          </section>
+        </div>
+        <div class="ra-toolgroup" id="layouts" role="group" aria-label="Layout">
+          <button data-layout="one" data-icon="one" title="Single pane" aria-label="Single pane"></button>
+          <button data-layout="two" data-icon="two" title="Split" aria-label="Split"></button>
+          <button data-layout="grid" data-icon="grid" title="Grid" aria-label="Grid"></button>
+        </div>
+      </div>
+      <div class="ra-area">
+        <div id="plots" aria-label="Field plots"></div>
+        <div class="ra-blank" id="empty"><h2>Choose a saved result</h2><p class="caption" id="empty-hint"></p><button class="act" id="choose">From project</button><button class="act ghost sm" id="retry" hidden>Reload selection</button></div>
+        <div id="busy" class="ra-blank" hidden><span role="status">Loading result…</span><button id="cancel" class="act ghost sm ra-square" data-icon="x" title="Cancel loading" aria-label="Cancel loading"></button></div>
+      </div>
+      <footer class="ra-footer">
+        <span class="caption" id="foot"></span>
+        <div class="ra-toolgroup" id="pages" hidden>
+          <button id="prev" data-icon="prev" title="Previous plot" aria-label="Previous plot"></button>
+          <output id="page"></output><button id="next" data-icon="next" title="Next plot" aria-label="Next plot"></button>
+        </div>
+      </footer>
+    </main>
+    <aside id="inspector" aria-label="Inspector" tabindex="-1">
+      <section class="ra-stack ra-inspector-head">
+        <div class="ra-row"><h2>Inspector</h2>
+          <button class="act ghost sm ra-square" data-dismiss-panel data-icon="x" title="Close inspector" aria-label="Close inspector"></button>
+        </div>
+        <select class="select" id="inspect" aria-label="Inspected plot"></select>
+      </section>
+      <details id="probe-section">
+        <summary>Probe</summary>
+        <div class="ra-stack">
+          <div id="readout" aria-live="polite" class="caption">Choose Probe and click a surface.</div>
+          <button id="unpin" class="act sm" data-icon="x" title="Clear the pinned sample" hidden>Clear probe</button>
+          <details id="coordinates">
+            <summary>Find by coordinates</summary>
+            <form id="probe-form" class="ra-stack">
+              <div class="ra-triplet">
+                <label class="ra-label">X · mm<input type="number" step="any" class="input" id="px" required></label>
+                <label class="ra-label">Y · mm<input type="number" step="any" class="input" id="py" required></label>
+                <label class="ra-label">Z · mm<input type="number" step="any" class="input" id="pz" required></label>
+              </div>
+              <button class="act sm" data-icon="probe" type="submit" title="Pin the sample nearest to these coordinates">Nearest sample</button>
+            </form>
+          </details>
+          <details id="number-probe">
+            <summary>Find by sample ID</summary>
+            <form id="sample-form">
+              <input class="input" id="sample" type="number" step="1" required aria-label="Sample ID" placeholder="Sample ID">
+              <button class="act sm" type="submit">Find</button>
+              <div class="caption" id="sample-message" role="status" hidden></div>
+            </form>
+          </details>
+        </div>
+      </details>
+      <section class="ra-stack">
+        <div class="ra-details" id="plot-meta"></div>
+        <div id="statistics"></div>
+      </section>
+      <details id="match" hidden><summary>Compatibility</summary><div id="match-detail"></div></details>
+      <details id="provenance"><summary>Source &amp; checks</summary><div id="records"></div><button class="act sm ghost" id="clear-cache" data-icon="remove" title="Clear cached analyzer data and keep saved results" aria-label="Clear analyzer cache">Clear cache</button><div class="caption" id="cache-result" role="status"></div></details>
+    </aside>
+    <button id="scrim" type="button" aria-label="Close panel" hidden></button>
+  </div>
+  <section id="slice-panel" role="dialog" aria-labelledby="slice-title" hidden>
+    <div class="ra-row">
+      <h2 id="slice-title">Slice</h2>
+      <div class="ra-actions">
+        <button id="slice-reset" type="button" class="act sm ghost ra-square" data-icon="reset" title="Reset to the middle XY plane" aria-label="Reset slice"></button>
+        <button id="slice-close" type="button" class="act sm ghost ra-square" data-icon="x" title="Close controls · Keep the current slice" aria-label="Close slice controls"></button>
+      </div>
+    </div>
+    <form id="slice-form" class="ra-stack">
+      <div class="ra-slice-fields">
+        <label class="ra-label">Plane<select class="select" id="plane">
+          <option value="z">XY</option><option value="y">XZ</option><option value="x">YZ</option><option value="custom">Custom</option>
+        </select></label>
+        <label class="ra-label"><span id="cut-label">Z · mm</span>
+          <input type="number" step="any" class="input num" id="offset" placeholder="Midpoint" title="Position in undeformed coordinates · Enter to apply">
+        </label>
+      </div>
+      <div id="custom-normal" class="ra-triplet" hidden>
+        <label class="ra-label">Nx<input class="input" type="number" step="any" value="1" id="nx" required disabled></label>
+        <label class="ra-label">Ny<input class="input" type="number" step="any" value="0" id="ny" required disabled></label>
+        <label class="ra-label">Nz<input class="input" type="number" step="any" value="0" id="nz" required disabled></label>
+      </div>
+      <div class="ra-slice-travel">
+        <button type="button" id="slice-minus" class="act sm ghost ra-square" data-icon="prev" title="Step backward" aria-label="Decrease slice position"></button>
+        <input type="range" id="slice-range" min="0" max="1" step="any" aria-label="Slice position" title="Drag to preview · Release to apply">
+        <button type="button" id="slice-plus" class="act sm ghost ra-square" data-icon="next" title="Step forward" aria-label="Increase slice position"></button>
+      </div>
+      <div class="ra-toolgroup ra-slice-actions" role="group" aria-label="Slice position tools">
+        <button type="button" id="slice-centre" title="Move to the midpoint of all selected parts" aria-label="Centre slice">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4v8m12-8v8M8 1v14M2 8h4m4 0h4"/></svg><span>Centre</span>
+        </button>
+        <button type="button" id="slice-pick" data-icon="probe" title="Pick a point on the model to place the slice" aria-label="Pick slice position" aria-pressed="false"><span>Pick</span></button>
+        <button type="button" id="slice-flip" data-icon="swap" title="View the slice from the opposite side" aria-label="Flip slice view" aria-pressed="false"><span>Flip</span></button>
+      </div>
+      <div class="segmented" id="slice-modes" role="group" aria-label="Slice view">
+        <button type="button" data-slice-mode="2d" aria-pressed="true" title="Face the slice in orthographic projection">2D</button>
+        <button type="button" data-slice-mode="3d" aria-pressed="false" title="Rotate the slice in space">3D</button>
+        <button type="button" data-slice-mode="context" aria-pressed="false" title="Show the slice with a translucent model">+ Model</button>
+      </div>
+      <label id="slice-background" class="caption" hidden>Model
+        <input type="range" min="0" max="100" step="1" value="15" id="slice-opacity" aria-label="Background model opacity">
+        <output for="slice-opacity" id="slice-opacity-value">15%</output>
+      </label>
+      <div id="slice-vectors" hidden>
+        <label class="ra-check"><input type="checkbox" id="slice-arrows" checked>Vectors</label>
+        <select class="select" id="slice-vector-mode" aria-label="Slice vector display" title="Set arrow density and scale in Display">
+          <option value="plane">In-plane</option>
+          <option value="normal">Normal ⊙ ⊗</option>
+          <option value="full">Full 3D</option>
+        </select>
+      </div>
+      <div class="ra-row ra-slice-footer">
+        <button id="slice-off" type="button" class="act sm ghost" title="Return to the full model" aria-label="Turn slice off">Off</button>
+        <button id="slice" type="submit" class="act sm primary" title="Apply the slice · Enter" aria-label="Apply slice">Apply</button>
+      </div>
+    </form>
+  </section>
+  <dialog id="colour-editor" aria-labelledby="colour-title">
+    <header class="ra-row">
+      <h2 id="colour-title">Colour scale</h2>
+      <button type="button" class="act sm ghost ra-square" aria-label="Cancel colour changes" title="Cancel" data-icon="x" data-close></button>
+    </header>
+    <form id="colour-form" novalidate>
+      <label class="ra-label"><span>Palette</span><select class="select" id="colour-map"></select></label>
+      <div class="ra-scale-preview">
+        <div id="colour-strip" class="ra-ramp"></div>
+        <div class="ra-row"><span id="colour-low"></span><span id="colour-unit"></span><span id="colour-high"></span></div>
+      </div>
+      <div class="ra-row">
+        <div class="ra-toolgroup" role="group" aria-label="Scale bounds">
+          <button type="button" id="colour-auto" aria-pressed="true">Auto</button>
+          <button type="button" id="colour-manual" aria-pressed="false">Manual</button>
+        </div>
+        <label class="ra-check"><input type="checkbox" id="colour-lock">Lock range</label>
+      </div>
+      <div id="colour-bounds">
+        <label class="ra-label" id="colour-min-label"><span>Minimum</span><input class="input" type="number" step="any" id="colour-min"></label>
+        <label class="ra-label"><span id="colour-max-label">Maximum</span><input class="input" type="number" step="any" id="colour-max"></label>
+      </div>
+      <label class="ra-check" id="colour-link-label"><input type="checkbox" id="colour-link">Link A and B</label>
+      <p class="caption" id="colour-hint"></p>
+      <p id="colour-error" role="alert" hidden></p>
+      <div class="ra-row">
+        <button type="button" class="act sm ghost" id="colour-reset">Reset</button>
+        <button type="button" class="act sm" data-close>Cancel</button>
+        <button type="submit" class="act sm primary" id="colour-apply">Apply</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="chooser" aria-labelledby="chooser-title">
+    <header class="ra-row">
+      <h2 id="chooser-title">From project</h2>
+      <input class="input" id="search" type="search" placeholder="Find a case, design, alias or ID…" aria-label="Search results">
+      <select class="select" id="choose-solver" aria-label="Filter by solver">
+        <option value="">All solvers</option><option>OpenFOAM</option><option>CalculiX</option>
+      </select>
+      <div class="ra-layout" role="group" aria-label="Browse studies">
+        <button id="study-grid" class="act sm ghost ra-square" aria-label="Grid" title="Grid" data-icon="grid" aria-pressed="true"></button>
+        <button id="study-gallery" class="act sm ghost ra-square" aria-label="Gallery" title="Gallery" data-icon="gallery" aria-pressed="false"></button>
+      </div>
+      <button class="act sm ghost ra-square" data-icon="x" aria-label="Close" title="Close" data-close></button>
+    </header>
+    <div class="ra-stack">
+      <div id="match-guide" class="caption" hidden></div>
+      <div id="choices" data-layout="grid" tabindex="0" role="region" aria-label="Studies"></div>
+      <div class="ra-alert" id="import-message" hidden role="status"></div>
+      <div class="ra-projects">
+        <span class="side-label">Project</span>
+        <div id="choose-project" role="group" aria-label="Filter by project"></div>
+        <select id="more-projects" class="select" aria-label="All project filters" hidden></select>
+      </div>
+      <div class="ra-row ra-dialog-actions">
+        <input type="file" id="file" accept=".zip" hidden>
+        <button id="import" class="act sm ghost" data-icon="upload" title="Import a Thego result package">Import result</button>
+        <span id="result-count" class="caption" role="status"></span>
+        <div id="gallery-step" hidden>
+          <button class="act ghost sm ra-square" id="study-prev" data-icon="prev" aria-label="Previous study" title="Previous study"></button>
+          <span class="caption" id="gallery-position"></span>
+          <button class="act ghost sm ra-square" id="study-next" data-icon="next" aria-label="Next study" title="Next study"></button>
+        </div>
+        <button id="reload" class="act ghost sm" data-icon="reset" title="Refresh saved results">Refresh</button>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="downloads" aria-labelledby="downloads-title">
+    <header class="ra-row"><h2 id="downloads-title">Export</h2><button class="act sm ghost ra-square" data-icon="x" aria-label="Close" title="Close" data-close></button></header>
+    <div class="ra-stack">
+      <div class="side-label">Current view</div>
+      <div class="ra-format-grid">
+        <button class="act sm" data-save="png">PNG</button>
+        <button class="act sm" data-save="svg">SVG</button>
+        <button class="act sm" data-save="csv">CSV</button>
+        <button class="act sm" data-save="json">Manifest</button>
+      </div>
+      <div class="caption" id="csv-region"></div>
+      <div class="side-label">Result package</div>
+      <div class="ra-row ra-dialog-actions">
+        <button class="act sm" data-pack="a">Reference A</button>
+        <button class="act sm" data-pack="b">Candidate B</button>
+      </div>
+      <div class="ra-alert" id="download-message" hidden role="status"></div>
+    </div>
+  </dialog>
+</body>
+</html>

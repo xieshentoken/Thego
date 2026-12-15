@@ -1,0 +1,60 @@
+{
+  "mode": "problem2",
+  "trivial": null,
+  "stage0": {
+    "kd_eff": 1323.5294117647059,
+    "d_crit_um": 10.285714285714285,
+    "k_ratio_vmax": 2.0592203898050974,
+    "T_KS_Cu": 377.99239986308237,
+    "T_max_Cu": 377.990831024561,
+    "T_KS_vmax": 372.3504046976198,
+    "T_max_vmax": 372.3479965021885,
+    "V_hs_mm3": 10200.000000000002,
+    "n_design": 15498,
+    "n_cells": 15573,
+    "V_budget_mm3": 1530.0000000000005
+  },
+  "iterations": 87,
+  "optimised": {
+    "T_KS": 372.95870616703445,
+    "T_max": 372.95629031125566,
+    "V_dia_mm3": 1529.9774712127567
+  },
+  "verified_final": {
+    "T_KS": 372.96092930818116,
+    "T_max": 372.95851346069196,
+    "V_dia_mm3": 1524.1815178571424,
+    "quantized_to": [
+      0.0,
+      0.3,
+      0.6
+    ],
+    "ks_form": "sum",
+    "quantization_repair": null,
+    "V_budget_mm3": 1530.0000000000005,
+    "constraint_satisfied": true
+  },
+  "bom": {
+    "heat_sink_volume_mm3": 10200.000000000002,
+    "diamond_volume_mm3": 1524.1815178571424,
+    "diamond_mass_g": 5.34987712767857,
+    "copper_volume_mm3": 8675.81848214286,
+    "copper_mass_g": 77.73533360000003,
+    "mean_diamond_fraction": 0.14942956057422963,
+    "composite_volume_per_level_mm3": {
+      "0": 7073.844593253971,
+      "0.3": 1171.7057539682542,
+      "0.6": 1954.4496527777778
+    }
+  },
+  "notes": [
+    "Verification uses the frozen exterior h(x)/T_ref(x) of Stage 0 with full nonlinear radiation; an unfrozen CFD verification must be run separately (see README)."
+  ],
+  "files": {
+    "history": "cases/demo_heatsink_3d/results/problem2/history_problem2.csv",
+    "vtk": "cases/demo_heatsink_3d/results/problem2/result_problem2.vtk",
+    "vd_csv": "cases/demo_heatsink_3d/results/problem2/vd_final_problem2.csv"
+  },
+  "wall_time_s": 136.27646207809448,
+  "backend": "python"
+}

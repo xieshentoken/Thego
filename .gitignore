@@ -1,0 +1,28 @@
+# Local runtime state & machine-specific paths
+Thego Data/
+local_enhance/.venv/
+local_enhance/.command-state/
+local_enhance/.colab-state/
+local_enhance/plugin/data/
+.first-install-*/
+
+# Excluded private / tutorial media & archives
+local_enhance/gui/static/n001-rx/
+*.zip
+*.thego.zip
+
+# Secrets & local environment files
+.env
+.env.*
+*.pem
+*.key
+*credentials*.json
+
+# Build, test, and OS artifacts
+.DS_Store
+__pycache__/
+*.py[cod]
+.pytest_cache/
+local_enhance/solver/wmake.log
+*.pid
+*.lock

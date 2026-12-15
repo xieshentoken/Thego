@@ -1,0 +1,62 @@
+{
+  "_comment": "Demo: 5x5 mm chip (30 W = 120 W/cm2, 30% in a 2x2 mm hotspot) -> 50 um TIM1 -> 40x40x3 mm Cu base + 6 fins (15 mm), forced air 10 m/s along y. Geometry in mm, everything else SI.",
+  "name": "demo_heatsink_3d",
+  "backend": "python",
+  "geometry": {
+    "length_unit": "mm",
+    "base": {"size": [40.0, 40.0], "thickness": 3.0},
+    "fins": {"count": 6, "thickness": 1.5, "height": 15.0},
+    "chip": {"size": [5.0, 5.0], "thickness": 0.5, "offset": [0.0, 0.0]},
+    "tim1": {"thickness": 0.05}
+  },
+  "mesh": {
+    "cell_size": 1.0,
+    "cells_z": {"chip": 2, "tim1": 1, "base": 6, "fins": 8}
+  },
+  "power": {
+    "Q_chip": 30.0,
+    "hotspots": [{"center": [0.0, 0.0], "size": [2.0, 2.0], "fraction": 0.3}]
+  },
+  "materials": {
+    "k_Cu": 400.0,
+    "k_d": 1800.0,
+    "d_um": 100.0,
+    "R_dc": 1.0e-8,
+    "rho_Cu": 8960.0,
+    "rho_d": 3510.0,
+    "k_chip": 150.0,
+    "tim1": {"k": 5.0, "R_contact": 2.0e-6}
+  },
+  "exterior": {
+    "model": "correlation",
+    "U_air": 10.0,
+    "T_in": 298.15,
+    "flow_axis": "y",
+    "h_bottom": 5.0,
+    "h_chip_bottom": 0.0,
+    "h_min": 2.0,
+    "emissivity": 0.8,
+    "radiation": true,
+    "radiation_view_factor": "channel",
+    "velocity_basis": "channel",
+    "T_amb": 298.15
+  },
+  "optimization": {
+    "v_max": 0.6,
+    "filter_radius": 1.5,
+    "ks_beta": 5.0,
+    "ks_form": "sum",
+    "mma": {"move": 0.2, "tol_change": 1.0e-2, "tol_obj": 1.0e-5, "stable_iters": 2, "min_stage_iter": 3},
+    "problem1": {"K_j": {"between_bounds": 0.5}, "max_iter": 80},
+    "problem2": {
+      "V_budget": {"fraction_of_max": 0.25},
+      "levels": [0.0, 0.3, 0.6],
+      "continuous_iter": 30,
+      "beta_schedule": [2.0, 4.0, 8.0, 16.0],
+      "iter_per_beta": 15
+    }
+  },
+  "solver": {"nonlinear_tol": 1.0e-9, "max_nonlinear_iter": 60},
+  "openfoam": {"solver": "gradThermalOptFoam", "blockMesh": "blockMesh", "foamToVTK": "foamToVTK"},
+  "output": {"dir": "results", "quantize_levels": null}
+}

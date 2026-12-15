@@ -1,0 +1,193 @@
+.library-anchor { position:relative }
+#library-open { position:absolute; inset-inline-end:0; bottom:-3px; height:32px; min-height:0; display:flex; align-items:center; gap:6px; padding:0 10px; letter-spacing:normal; font:500 12px var(--font-sans); color:var(--accent) }
+.library { width:min(1040px,calc(100vw - 28px)); max-height:calc(100dvh - 32px); padding:0; font:400 14px/1.5 var(--font-sans); overscroll-behavior:contain }
+.library [hidden], .batch-tools[hidden], .batch-tools [hidden], .lib-extras label[hidden] { display:none!important }
+.lib-row,.batch-tools { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:12px 20px }
+.lib-row { border-bottom:1px solid var(--line) }
+.lib-row h2 { margin-right:auto }
+.library .select, .batch-tools .select { width:auto; max-width:100% }
+.lib-row .input { flex:1; min-width:160px }
+.library-grid { display:grid; grid-template-columns:minmax(0,1fr) min(416px, 43%); height:min(480px,53dvh) }
+.lib-scroll,#lib-details { overflow:auto; overscroll-behavior:contain }
+.lib-scroll table { width:100%; border-collapse:collapse; font-size:var(--fs-sm); font-variant-numeric:tabular-nums }
+.lib-scroll th { background:var(--surface-2); position:sticky; top:0; font-weight:500; color:var(--ink-2); z-index:1 }
+.lib-scroll small { display:block; font-weight:400; color:var(--ink-3); white-space:nowrap }
+.lib-scroll :is(td,th) { text-align:left; padding:10px 14px; border-bottom:1px solid var(--line) }
+#lib-scroll { min-width:0; container-type:inline-size; scroll-padding-top:64px }
+#lib-scroll::-webkit-scrollbar { width:8px; height:8px }
+#lib-scroll::-webkit-scrollbar-thumb { background:var(--line-strong); border-radius:var(--radius-pill) }
+#lib-scroll::-webkit-scrollbar-thumb:hover { background:var(--ink-3) }
+#lib-scroll table { border-collapse:separate; border-spacing:0 }
+#lib-scroll :is(td,th):first-child {
+  position:sticky; left:0; width:clamp(148px,48cqi,292px); min-width:clamp(148px,48cqi,292px);
+  background:var(--surface); z-index:1;
+}
+#lib-scroll th { z-index:2 }
+#lib-scroll th:first-child { background:var(--surface-2); z-index:3 }
+#lib-scroll[data-scrolled] :is(td,th):first-child { box-shadow:6px 0 12px -6px rgba(23,23,23,.18) }
+#lib-scroll td:not(:first-child) { white-space:nowrap }
+.lib-heading, #lib-pan { display:flex; align-items:center; gap:4px }
+.lib-heading { justify-content:space-between }
+#lib-pan button { height:30px; min-width:30px; padding:0; border-radius:var(--radius-sm) }
+#lib-pan button:disabled { cursor:default }
+@media (pointer:coarse) {
+ #lib-pan button { min-width:44px; min-height:44px }
+ #lib-scroll :is(td,th):first-child { min-width:180px }
+}
+#lib-rows tr { cursor:pointer }
+#lib-rows tr:is(:hover,[aria-selected=true]) td { background:var(--accent-soft) }
+#lib-rows small { white-space:normal; overflow-wrap:anywhere }
+#lib-rows button { background:none; border:0; text-align:left; font:500 14px var(--font-sans); color:var(--accent); padding:4px 0; cursor:pointer; overflow-wrap:anywhere }
+#lib-details { border-left:1px solid var(--line); padding:16px 20px; overflow-wrap:anywhere }
+#lib-details h3 { margin:0 0 10px; font:600 var(--fs-h3) var(--font-serif) }
+#lib-details p { margin:8px 0; font-size:var(--fs-sm); white-space:pre-line }
+#lib-details > :is(button,a) { margin:4px 4px 4px 0 }
+#lib-details label { margin:8px 0 }
+#lib-details label:has(input[type=checkbox]) { display:flex; gap:8px }
+#lib-empty { padding:8px 20px }
+.library footer { padding:12px 20px; border-top:1px solid var(--line); font-size:var(--fs-sm); color:var(--ink-2) }
+#lib-message[data-error=true], #csv-report [data-error], #csv-status[data-error=true] { color:var(--critical) }
+#lib-import .csv-review { display:flex; gap:6px; align-items:center }
+#csv-columns,.lib-extras { display:grid; grid-template-columns:repeat(auto-fit,minmax(156px,1fr)); gap:12px; padding:16px }
+#csv-columns:empty { display:none }
+#csv-report { max-height:34dvh }
+#csv-file { max-width:100% }
+.batch-tools .select { max-width:min(100%, 24ch) }
+.batch-tools { padding:8px 16px; border-top:1px solid var(--line); font-size:var(--fs-sm) }
+#assignment-issues { max-height:160px; overflow:auto }
+.step-table .part-check { display:flex; align-items:center; gap:6px }
+.part-check input, .library input[type=checkbox] { accent-color:var(--accent) }
+.step-table .part-check .step-part-name { min-width:0; max-width:calc(100% - 24px) }
+#material-legend { display:flex; gap:10px; flex-wrap:wrap; font-size:12px; max-height:65px; overflow:auto }
+#material-legend span { border-inline-start:10px solid; padding-left:5px }
+@media(max-width:780px) {
+ .library-grid { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(125px,25dvh) minmax(175px,35dvh); height:auto }
+ #lib-details { border:0; border-top:1px solid var(--line); padding:12px }
+ .lib-row { padding:10px 12px }
+ .lib-row h2 { width:auto; flex:1; min-width:calc(100% - 56px) }
+ #lib-close,#csv-close { order:-1 }
+ .library-grid { grid-template-rows: minmax(120px,24dvh) minmax(180px,34dvh) }
+ .lib-scroll :is(td,th) { padding:8px }
+ .lib-row .input { flex-basis:100% }
+}
+
+.prop-dialog[open] { display:flex; flex-direction:column; overflow:hidden }
+.prop-dialog :is(header,footer) { flex:none }
+.prop-dialog .lib-scroll { max-height:48dvh; min-height:96px }
+.prop-dialog :is(.input,.select) { width:auto; max-width:100%; min-width:100px }
+.prop-dialog td :is(.input,.select) { width:100%; margin-top:4px }
+.prop-dialog td { min-width:156px; vertical-align:top }
+.prop-dialog td:first-child { position:sticky; left:0; background:var(--surface); min-width:192px; max-width:240px }
+.prop-dialog .lib-row { padding:10px 16px }
+.prop-dialog footer .lib-row { padding:0; border:none; margin-top:8px }
+.prop-dialog footer span { margin-right:auto }
+.prop-dialog small { color:var(--ink-2) }
+.prop-report { max-height:19dvh; overflow:auto; white-space:pre-line; overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
+.prop-report p { margin:4px 0 }
+.prop-dialog textarea.input { width:100%; height:96px; font-family:var(--font-mono); padding:8px }
+.prop-dialog .prop-editor { overflow:auto; padding:16px 20px; min-height:160px }
+.prop-editor canvas { width:100%; max-height:148px; display:block }
+.prop-editor label { display:grid; gap:4px; font-size:var(--fs-sm) }
+@media(max-width:640px) {
+ .prop-dialog td:first-child { position:static }
+ .prop-dialog .lib-row { padding:8px }
+ .prop-dialog[open] { overflow:auto }
+ .prop-dialog .lib-scroll { flex:auto; height:32dvh }
+ .prop-dialog > .lib-row { max-height:20dvh; overflow:auto; flex:none }
+ .prop-dialog .prop-report { max-height:14dvh }
+ .prop-dialog footer { padding:8px }
+ .prop-dialog footer .act { font-size:12px; padding-inline:8px }
+ .prop-dialog .prop-editor { flex:none; max-height:52dvh }
+}
+
+.mobile-view { display:none }
+.prop-dialog td small { white-space:normal; overflow-wrap:anywhere; max-width:200px }
+@media(max-width:640px) {
+ #property-matrix header h2 { flex-basis:100%; min-width:0; font-size:var(--fs-h3) }
+ #property-matrix header { display:grid; grid-template-columns:1fr auto auto }
+ #property-matrix header .act { font-size:12px; padding-inline:8px }
+ #property-matrix > .lib-row:not(header) { display:grid; grid-template-columns:1fr 1fr; max-height:22dvh }
+ #property-matrix > .lib-row:not(header) > * { min-width:0; width:auto; font-size:var(--fs-sm) }
+ #property-matrix > .lib-row:not(header) .act { padding:2px 8px }
+ .mobile-view { display:block }
+ .by-part .lib-scroll :is(table,tbody,tr) { display:block }
+ .by-part .lib-scroll thead { display:none }
+ .by-part .lib-scroll td:first-child { display:flex; flex-wrap:wrap; max-width:none; gap:8px; align-items:center; background:var(--surface-2) }
+ .by-part .lib-scroll td:first-child .select { width:49%; margin:0 }
+ .by-part .lib-scroll td[data-property] { display:grid; grid-template-columns:minmax(0,1fr) minmax(125px,46%); column-gap:8px; align-items:center }
+ .by-part td[data-property]::before { content:attr(data-property); font-weight:600 }
+ .by-part td[data-property] small { grid-column:1; font-size:12px }
+ .by-part td[data-property] :is(.input,.select) { grid-column:2 }
+ .by-part td[data-property] .select { grid-row:1 }
+}
+
+
+#lib-details > .select { display: block; width: 100%; margin: var(--space-1) 0 var(--space-2); }
+#lib-details > small, .lib-provenance p { color: var(--ink-2); }
+.lib-provenance { margin-block: var(--space-2); }
+.lib-provenance summary { color: var(--accent); cursor: pointer; font-weight: 500; }
+#lib-details .lib-provenance p { font: var(--fs-caption)/1.5 var(--font-mono); }
+#lib-details .act { max-width: 100%; white-space: normal; }
+#material-library .lib-row .select { max-width: min(100%, 20ch); }
+
+/* Property groups and revision inspection */
+#material-library {width:min(1190px,calc(100vw - 28px))}
+#material-library .lib-row {padding:10px 16px}
+#lib-views {display:flex;gap:3px;flex-wrap:wrap}
+#lib-views button {background:none;border-color:transparent;color:var(--ink-2)}
+#lib-views button[aria-pressed=true] {color:var(--accent);background:var(--accent-soft);border-color:var(--line)}
+#lib-task {margin-inline-start:auto}
+#lib-scroll :is(td,th) {padding:8px 10px;font-variant-numeric:tabular-nums}
+#lib-scroll :is(td,th):first-child {width:clamp(155px,40cqi,284px);min-width:clamp(155px,40cqi,284px)}
+#lib-scroll td:not(:first-child),.mc-values dd {font:var(--fs-sm)/1.5 var(--font-mono)}
+.mc-badge {display:inline-block;font:500 var(--fs-caption)/1.5 var(--font-sans);color:var(--ink-2);white-space:nowrap}
+.mc-badge::before {display:inline-block;width:1em}
+.mc-badge[data-status=Ready]::before {content:"✓";color:var(--good)}
+.mc-badge[data-status=Missing]::before {content:"×";color:var(--critical)}
+.mc-badge[data-status=Partial]::before {content:"◐";color:var(--warn)}
+.mc-matrix,.mc-values {display:grid;grid-template-columns:1fr 1fr;gap:4px 16px;margin:8px 0;font-size:var(--fs-sm)}
+.mc-matrix div {display:flex;align-items:center;justify-content:space-between;gap:6px}
+.mc-values dd {text-align:end;margin:0}
+#lib-details details {margin:10px 0;font-size:var(--fs-sm)}
+#lib-details summary {cursor:pointer;color:var(--accent)}
+#lib-details > small {display:block}
+#lib-details .mc-matrix + small {font-size:var(--fs-caption)}
+#lib-details .select {max-width:100%}
+@media(max-width:850px) {
+ #material-library .lib-row {padding:7px 10px;gap:5px}
+ #lib-task {margin-inline-start:0}
+ .mc-matrix {grid-template-columns:repeat(auto-fit,minmax(136px,1fr))}
+}
+#mc-reference {width:min(780px,calc(100vw - 24px))}
+#mc-reference .prop-editor {overflow:auto}
+#mc-reference .lib-scroll {max-height:32dvh;min-height:0}
+#mc-reference .select {width:100%}
+.mc-inputs {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
+.mc-inputs label {font-size:var(--fs-sm);color:var(--ink-2)}
+.mc-inputs label:nth-child(-n+2) {grid-column:1/-1}
+.mc-inputs :is(.select,.input){display:block;width:100%;min-width:0}
+#mc-reference :is(td,th),#tm-batch :is(td,th) {min-width:0;max-width:none;overflow-wrap:anywhere}
+#mc-reference .prop-report {margin:10px 0}
+#tm-batch td:last-child {max-width:40ch}
+#tm-batch td:first-child,#tm-batch th:first-child {min-width:50px}
+#tm-batch input[type="checkbox"] {accent-color:var(--accent)}
+#tm-batch :is(th,td) {padding:8px 12px}
+#tm-batch footer {display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+@media(max-width:550px){
+ .mc-inputs {grid-template-columns:1fr}
+ #tm-batch td {min-width:96px}
+}
+#material-library > footer {display:flex;gap:12px;flex-wrap:wrap;align-items:center;padding:8px 16px}
+#lib-target:empty {display:none}
+#lib-count {font-variant-numeric:tabular-nums}
+#lib-details .mc-matrix ~ small {font-size:var(--fs-caption)}
+#lib-scroll td:not(:first-child) {padding-inline:8px}
+#lib-scroll th {padding-inline:8px}
+@media(max-width:780px){
+ #material-library[open] {overflow:auto}
+ #lib-views {width:100%;gap:2px}
+ #lib-views .act {padding:0 7px;min-height:32px;height:32px;font-size:var(--fs-caption)}
+ #lib-views .act[aria-pressed=true] {font-weight:600}
+ #lib-details h3 {font-size:var(--fs-body)}
+ #material-library > header .act {padding-inline:8px}
+}

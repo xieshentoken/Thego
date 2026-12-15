@@ -1,0 +1,77 @@
+.step-registry {
+  min-width: 0;
+  padding: 4px 16px 16px;
+}
+.step-registry [hidden] { display: none !important; }
+#step-registry { padding: var(--space-4); }
+.material-editor-host { padding: 0; }
+.part-material-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.part-material-title h3 { font: 600 var(--fs-h3)/1.3 var(--font-serif); margin: 0; }
+#step-registry dl { display: grid; grid-template-columns: max-content minmax(0,1fr); gap: var(--space-2) var(--space-4); }
+#step-registry dt { color: var(--ink-3); }
+#step-registry dd { margin: 0; overflow-wrap: anywhere; font-weight: 500; }
+#step-registry p { margin: var(--space-3) 0 0; overflow-wrap: anywhere; }
+#step-registry p:empty { display: none; }
+.material-editor-host summary { padding-block: var(--space-2); font-weight: 600; cursor: pointer; }
+.step-registry .registry-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.step-registry .registry-controls label { display: grid; gap: 4px; flex: 1 1 160px; min-width: 0; }
+.step-registry .registry-controls :is(input, select) { min-width: 0; max-width: 100%; }
+.registry-dialog {
+  width: min(480px, calc(100% - var(--space-8)));
+  max-height: calc(100dvh - var(--space-8));
+  padding: 0;
+  overflow: hidden;
+}
+.registry-dialog-card { width: min(680px, calc(100% - var(--space-8))); }
+.registry-dialog-form {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-height: inherit;
+}
+.registry-dialog-header,
+.registry-dialog-body,
+.registry-dialog-actions {
+  padding-inline: var(--space-6);
+}
+.registry-dialog-header {
+  padding-block: var(--space-5) var(--space-3);
+  border-bottom: 1px solid var(--line);
+}
+.registry-dialog-body {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-block: var(--space-4);
+}
+.registry-dialog-body > label + label { margin-block-start: var(--space-3); }
+.registry-dialog-body p { margin-block: var(--space-2); overflow-wrap: anywhere; }
+.registry-dialog .registry-dialog-actions {
+  margin: 0;
+  padding-block: var(--space-3);
+  border-top: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.registry-dialog button:disabled { opacity: .55; cursor: default; }
+.registry-dialog-status.is-error { color: var(--critical); }
+.registry-connection-tools { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
+.thermal-property-list { display: grid; gap: 8px; margin-block: 8px; }
+.thermal-property { margin: 0; padding: var(--space-2) var(--space-3) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); min-inline-size: 0; }
+.thermal-property legend { padding-inline: var(--space-1); font-weight: 500; }
+.registry-dialog .thermal-property label:not([hidden]) {
+  display: inline-grid;
+  gap: 4px;
+  vertical-align: top;
+  margin-inline-end: 8px;
+  max-width: 100%;
+}
+.thermal-property textarea { height: auto; min-height: 48px; padding-block: var(--space-2); min-width: 0; }
+.thermal-property .thermal-range { margin-block-start: var(--space-2); }
+.thermal-range input { width: 108px; }
+@media (max-width: 480px) {
+  .registry-dialog-header, .registry-dialog-body, .registry-dialog-actions { padding-inline: var(--space-4); }
+}

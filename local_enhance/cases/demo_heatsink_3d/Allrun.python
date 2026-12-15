@@ -1,0 +1,6 @@
+#!/bin/sh
+# Demo with the pure-Python reference backend (numpy/scipy only).
+cd "${0%/*}/../.." || exit 1
+PYTHON=${PYTHON:-python3}
+"$PYTHON" -m optimizer.run --config cases/demo_heatsink_3d/config.json --mode problem1 --backend python || exit 1
+"$PYTHON" -m optimizer.run --config cases/demo_heatsink_3d/config.json --mode problem2 --backend python || exit 1

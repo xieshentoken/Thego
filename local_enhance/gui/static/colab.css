@@ -1,0 +1,50 @@
+.colab-run-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-2); }
+.colab-run-row #run-btn { min-width: 0; padding-inline: var(--space-2); }
+.colab-run-row #run-btn .rb-label { justify-content: center; }
+.colab-run-row .colab-run { justify-content: center; min-height: 44px; padding-inline: var(--space-2); }
+.colab-run svg { flex: none; width: 16px; height: 16px; }
+.colab-status {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--control-h);
+  align-items: start;
+  gap: var(--space-2);
+}
+.colab-placeholder { align-self: center; font-size: var(--fs-sm); font-weight: 600; }
+.colab-progress:not([hidden]) + .colab-placeholder { display: none; }
+#colab-settings-btn { justify-content: center; padding: 0; }
+#colab-scope { display: block; margin-block: var(--space-1) var(--space-2); width: 100%; }
+.colab-progress {
+  max-height: 32vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-width: 0;
+}
+.colab-progress summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 600;
+  line-height: var(--lh-sm);
+  padding-block: var(--space-2);
+  min-height: var(--control-h);
+}
+.colab-progress[open] { padding-bottom: var(--space-2); }
+.colab-progress[open] summary { position: sticky; top: 0; background: var(--surface-2); }
+.colab-progress p { margin: var(--space-1) 0; overflow-wrap: anywhere; }
+.colab-progress progress { width: 100%; accent-color: var(--accent); }
+.colab-progress ul { list-style: none; margin: var(--space-1) 0; padding: 0; }
+.colab-progress li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--space-1); padding-block: var(--space-1); font-size: 0.8125rem; }
+.colab-stage-status { color: var(--ink-3); }
+.colab-constraint-missed { color: var(--warn); }
+.colab-stage-note { flex-basis: 100%; overflow-wrap: anywhere; }
+.colab-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.colab-actions .act, .colab-progress li .act { min-height: 28px; padding: 0 var(--space-2); font-size: 0.75rem; }
+.colab-dialog .caption[data-state="error"] { color: var(--critical); }
+.colab-dialog p.caption { margin: 0; }
+.colab-dialog .case-dialog-actions { flex-wrap: wrap; }
+
+.colab-progress:is([data-state="partial"],[data-state="interrupted"]) summary { color: var(--warn); }
+.colab-progress[data-state="error"] summary { color: var(--critical); }
+.colab-progress[open] { grid-column: 1/-1; grid-row: 1; }
+.colab-progress[open] summary { padding-right: calc(var(--control-h) + var(--space-2)); }
+.colab-progress[open] ~ #colab-settings-btn { grid-column: 2; grid-row: 1; z-index: 1; }
+.colab-progress li, .colab-progress summary { overflow-wrap: anywhere; }

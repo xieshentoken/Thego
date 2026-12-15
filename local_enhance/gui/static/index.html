@@ -1,0 +1,1054 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Conductivity Workbench</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23223C5B'/%3E%3Crect x='6' y='19' width='20' height='5' rx='1.2' fill='%23fff'/%3E%3Crect x='7' y='8' width='2.6' height='11' rx='1' fill='%23fff'/%3E%3Crect x='12.4' y='8' width='2.6' height='11' rx='1' fill='%23fff'/%3E%3Crect x='17.8' y='8' width='2.6' height='11' rx='1' fill='%23fff'/%3E%3Crect x='23.2' y='8' width='2.6' height='11' rx='1' fill='%23fff'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/app.css?v=24">
+  <link rel="stylesheet" href="/static/storage.css?v=2">
+  <script defer src="/static/storage.js?v=2"></script>
+  <link rel="stylesheet" href="/static/tutorial.css?v=3">
+  <link rel="stylesheet" href="/static/cad_setup.css?v=12">
+  <link rel="stylesheet" href="/static/cht_workflow.css?v=11">
+  <link rel="stylesheet" href="/static/cfd_setup.css?v=1">
+  <link rel="stylesheet" href="/static/colab.css?v=4">
+  <link rel="stylesheet" href="/static/result_layers.css?v=4">
+  <link rel="stylesheet" href="/static/island_impact.css?v=1">
+  <link rel="stylesheet" href="/static/mechanics.css?v=2">
+  <link rel="stylesheet" href="/static/engineering_export.css?v=1">
+  <link rel="stylesheet" href="/static/uniform_comparison.css?v=2">
+  <link rel="stylesheet" href="/static/energy.css?v=1">
+  <link rel="stylesheet" href="/plugins/thermal_registry/static/registry.css?v=8">
+  <link rel="stylesheet" href="/plugins/thermal_registry/static/library.css?v=41">
+  <script>
+    (function () {
+      var t = localStorage.getItem("cw-theme") ||
+        (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      document.documentElement.setAttribute("data-theme", t);
+    })();
+  </script>
+</head>
+<body>
+<div class="app">
+
+  <!-- ================================================================ sidebar -->
+  <aside class="sidebar" aria-label="Case configuration">
+    <div class="side-brand">
+      <div class="logo-tile" aria-hidden="true">
+        <svg viewBox="0 0 22 22" fill="currentColor"><rect x="2" y="13" width="18" height="5" rx="1.2"/>
+          <rect x="3" y="3" width="2.4" height="11" rx="1"/><rect x="7.9" y="3" width="2.4" height="11" rx="1"/>
+          <rect x="12.8" y="3" width="2.4" height="11" rx="1"/><rect x="17.6" y="3" width="2.4" height="11" rx="1"/>
+          <path d="M11 13.4l2.4 2.2-2.4 2.8-2.4-2.8z" fill="#9fc0ff"/></svg>
+      </div>
+      <div>
+        <div class="brand-name">Conductivity Workbench</div>
+        <div class="brand-sub">Diamond/Cu · v0.04</div>
+      </div>
+    </div>
+
+    <div class="sidebar-scroll">
+      <div class="side-label scope-label library-anchor"><label for="project-select">Project</label>
+        <button id="library-open" type="button" class="act" aria-haspopup="dialog" aria-controls="material-library">
+          <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M1 5l7-3.5L15 5 8 8.5zM1 8l7 3.5L15 8M1 11l7 3.5 7-3.5"/></svg>
+          Material library
+        </button>
+      </div>
+      <div class="case-picker">
+        <select class="select" id="project-select" disabled><option value="">Loading…</option></select>
+        <button class="icon-btn" id="project-create" type="button" title="New project" aria-label="New project" aria-haspopup="dialog" disabled>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
+        </button>
+        <button class="icon-btn" id="project-rename" type="button" title="Rename project" aria-label="Rename project" aria-haspopup="dialog" disabled>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="m3 10 7.5-7.5 3 3L6 13l-4 1zM9 4l3 3"/></svg>
+        </button>
+      </div>
+      <label class="side-label scope-label" for="case-select">Case</label>
+      <div class="case-picker">
+        <select class="select" id="case-select" aria-label="Case"></select>
+        <button class="icon-btn" id="case-rename" type="button" title="Rename case" aria-label="Rename case" aria-haspopup="dialog" disabled>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="m3 10 7.5-7.5 3 3L6 13l-4 1zM9 4l3 3"/></svg>
+        </button>
+        <button class="icon-btn" id="case-delete" type="button" title="Delete case" aria-label="Delete case" aria-haspopup="dialog" disabled>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2.5 4h11m-7.5 0V2h4v2M4 4l.75 10h6.5L12 4M6.5 6.5l.25 5m2.75-5-.25 5"/></svg>
+        </button>
+      </div>
+      <button class="icon-btn case-assign" id="case-assign" type="button" aria-haspopup="dialog" hidden>Assign to project</button>
+      <div class="step-case-actions">
+        <button class="icon-btn" id="step-import" type="button" disabled>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M8 10V2m-3 3 3-3 3 3M2.5 9v4.5h11V9"/></svg>
+          Import STEP
+        </button>
+        <button class="icon-btn" id="step-configure" type="button" aria-controls="step-setup" aria-expanded="false" disabled>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12M5 2v4m6 0v4m-6 0v4"/></svg>
+          Configure STEP
+        </button>
+      </div>
+      <input id="step-file" type="file" accept=".step,.stp" hidden aria-label="STEP file">
+      <p class="caption project-import-hint" id="project-import-hint" hidden>Select or create a project to import files.</p>
+      <span class="caption step-import-status" id="step-import-status" role="status"></span>
+
+      <div id="case-parameters" hidden>
+        <div class="side-label">Question</div>
+        <div class="mode-card">
+          <div class="segmented" id="mode-seg" role="group" aria-label="Optimisation problem">
+            <button data-mode="problem1" aria-pressed="true"><small>Problem 1</small>Min diamond</button>
+            <button data-mode="problem2" aria-pressed="false"><small>Problem 2</small>Min junction T</button>
+          </div>
+          <p class="desc" id="mode-desc"></p>
+          <div class="fields" id="mode-fields"></div>
+        </div>
+        <div id="material-card" class="matcard"></div>
+
+        <div class="side-label">Parameters</div>
+        <div id="sections"></div>
+      </div>
+    </div>
+
+    <div class="sidebar-foot">
+      <div class="form-error" id="form-error" role="alert" hidden></div>
+      <div class="form-warn" id="form-warn" role="status" hidden></div>
+      <div class="colab-status">
+        <details class="colab-progress" id="colab-progress" hidden>
+          <summary><span id="colab-summary">Colab job</span></summary>
+          <p class="caption" id="colab-origin"></p>
+          <p class="caption" id="colab-message" role="status"></p>
+          <progress id="colab-transfer" aria-label="Colab file transfer" hidden></progress>
+          <ul id="colab-stages" aria-label="Colab job stages"></ul>
+          <div class="colab-actions">
+            <button class="act" id="colab-reconnect" type="button" hidden>Reconnect</button>
+            <button class="act" id="colab-cancel" type="button" hidden>Cancel job</button>
+            <button class="act" id="colab-stop-tracking" type="button" hidden>Stop tracking</button>
+            <button class="act" id="colab-view" type="button" hidden>Open result</button>
+          </div>
+        </details>
+        <span class="colab-placeholder">Colab</span>
+        <button class="icon-btn" id="colab-settings-btn" type="button" title="Colab settings" aria-label="Colab settings" aria-haspopup="dialog">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2 4h7m3 0h2M2 8h2m3 0h7M2 12h7m3 0h2"/><path d="M9 2.5v3m-5 1v3m5 1v3"/></svg>
+        </button>
+      </div>
+      <select class="select" id="colab-scope" aria-label="Cloud task">
+        <option value="problem">Current problem</option>
+        <option value="cht">Full OpenFOAM study</option>
+        <option value="frozen">P1 + P2 · Reuse Cu baseline</option>
+      </select>
+      <div class="colab-run-row">
+        <button class="run-btn" id="run-btn" data-state="idle" aria-live="polite">
+          <span class="rb-label"></span><span class="rb-spin" aria-hidden="true"><span class="spinner"></span></span>
+        </button>
+        <button class="act colab-run" id="colab-run" type="button" disabled>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.4 12.5h-.8a2.6 2.6 0 0 1-.2-5.2 4 4 0 0 1 7.6-1.1 3.2 3.2 0 0 1 1.3 6.3h-.7M8 13V8m-2 2 2-2 2 2"/></svg>
+          <span>Run on Colab</span>
+        </button>
+      </div>
+      <div class="foot-meta"><span id="mesh-meta">—</span><span id="flux-meta"></span></div>
+    </div>
+  </aside>
+
+  <!-- ================================================================ main -->
+  <div class="main-col">
+    <header class="topbar" id="topbar">
+      <nav class="crumbs" aria-label="Location">
+        <span>Workbench</span><span class="sep">/</span><b id="crumb-case">—</b><span class="sep">/</span><span id="crumb-mode">Problem 1</span>
+      </nav>
+      <div class="spacer"></div>
+      <button class="pill cht-global-status" id="cht-global-status" type="button" aria-controls="cht-workflow" hidden>
+        <span class="dot" aria-hidden="true"></span><span id="cht-global-label"></span>
+      </button>
+      <div class="pill" id="status-pill" data-status="idle" role="status" aria-live="polite">
+        <span class="dot"></span><span id="status-icon"></span><span id="status-text">Ready</span>
+      </div>
+      <button class="icon-btn" id="storage-open" title="Project storage" type="button" aria-label="Storage" aria-controls="storage-dialog" aria-haspopup="dialog">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><ellipse cx="8" cy="3.5" rx="5.5" ry="2"/><path d="M2.5 3.5v9c0 2.6 11 2.6 11 0v-9M2.5 8c0 2.6 11 2.6 11 0"/></svg><span>Storage</span>
+      </button>
+      <button class="icon-btn" id="learn-btn" title="Quick Start, Detailed Guide and workbench tour" aria-haspopup="dialog">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M1 6l7-3.5L15 6 8 9.5z"/><path d="M4 7.6v3.2c1 1 2.4 1.6 4 1.6s3-.6 4-1.6V7.6M15 6v4"/></svg>Learn<kbd>?</kbd>
+      </button>
+      <button class="icon-btn" id="runs-btn" title="Previous runs" aria-controls="runs-pop" aria-haspopup="dialog" aria-expanded="false">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 4h12M2 8h12M2 12h8"/></svg>Runs
+      </button>
+      <button class="icon-btn" id="theme-btn" title="Toggle light / dark" aria-label="Toggle theme">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5v11A5.5 5.5 0 0 0 8 2.5z" fill="currentColor"/></svg>
+      </button>
+    </header>
+
+    <main class="main case-empty" id="case-empty" hidden>
+      <h1 id="case-empty-title">No cases</h1>
+      <p id="case-empty-description">Import a STEP model or a result ZIP to add a case to this project.</p>
+    </main>
+    <main class="main" id="results-page">
+      <section class="hero">
+        <div>
+          <div class="overline" id="hero-over">Case</div>
+          <h1 id="hero-title">Demo heat sink</h1>
+          <p id="hero-sub">Configure the case on the left, then run.</p>
+        </div>
+        <div class="stage" id="hero-stage"></div>
+      </section>
+
+      <section class="block" aria-labelledby="h-overview">
+        <div class="block-head"><h2 id="h-overview">Overview</h2><span class="meta" id="meta-overview" data-checkpoint-hidden></span></div>
+        <div class="kpis" id="kpis" data-checkpoint-hidden></div>
+        <section class="card energy" id="thermal-energy" aria-label="Thermal energy balance" hidden></section>
+        <section class="card uniform-comparison" id="uniform-comparison" aria-labelledby="uniform-comparison-title" hidden>
+          <div class="uniform-heading">
+            <h3 id="uniform-comparison-title">Uniform vs optimised layouts</h3>
+            <span class="caption" id="uniform-comparison-source"></span>
+          </div>
+          <p class="caption" id="uniform-comparison-status" hidden></p>
+          <div id="uniform-comparison-content" hidden>
+            <div class="uniform-grid">
+              <figure>
+                <div id="uniform-comparison-legend" class="uniform-legend"></div>
+                <div class="uniform-axis">Peak junction temperature (°C)</div>
+                <div id="uniform-comparison-plot" role="slider" tabindex="0" aria-orientation="horizontal"
+                     aria-label="Inspect comparison points" aria-describedby="uniform-comparison-keys"></div>
+                <figcaption class="uniform-axis">Diamond volume fraction in the eligible region (vol%)</figcaption>
+                <output id="uniform-comparison-reading" aria-live="off"></output>
+                <div class="uniform-derivation" id="uniform-comparison-derivation" hidden>
+                  <p class="caption" id="uniform-comparison-gain-key">Dashed gap = uniform peak − optimised peak at the same diamond fraction. Positive means cooler.</p>
+                  <ul id="uniform-comparison-equations"></ul>
+                </div>
+                <span class="uniform-sr" id="uniform-comparison-keys">Use the arrow keys to move between calculated points.</span>
+              </figure>
+              <div class="uniform-gains" id="uniform-comparison-gains"></div>
+            </div>
+            <details class="uniform-data">
+              <summary>View data</summary>
+              <div><table>
+                <caption class="uniform-sr">Uniform samples and optimised designs in the eligible region</caption>
+                <thead><tr><th scope="col">Layout</th><th scope="col">Diamond (vol%)</th><th scope="col">Diamond (mm³)</th><th scope="col">Peak (°C)</th><th scope="col">Gain (K)</th></tr></thead>
+                <tbody id="uniform-comparison-rows"></tbody>
+              </table></div>
+            </details>
+          </div>
+        </section>
+      </section>
+
+      <section class="block" id="recipe-studies" aria-labelledby="recipe-studies-title" data-checkpoint-hidden hidden>
+        <div class="block-head"><h2 id="recipe-studies-title">Material recipe comparison</h2></div>
+        <div class="card recipe-card">
+          <div class="recipe-table"><table><thead><tr><th>Layout · local diamond</th><th>Peak (°C)</th><th>Diamond (mm³)</th><th>Constraint</th><th>Local cap</th><th>Cooling (K)</th><th>Study</th></tr></thead><tbody></tbody></table></div>
+          <p class="caption" id="recipe-reference"></p>
+          <form class="recipe-form" hidden>
+            <div class="recipe-options">
+              <label class="field" id="recipe-method-field">Analysis method<select class="select" name="methodChoice">
+                <option value="saved">Reuse continuous design</option>
+                <option value="new">Re-optimise in a new study</option>
+              </select></label>
+              <label class="field" id="recipe-budget-field" hidden>Problem 2 budget (% of Design parts)<input class="input num" type="number" step="any" min="0" max="100" name="budget"></label>
+              <div class="caption" id="recipe-limits"></div>
+            </div>
+            <label class="field">Step (%)<input class="input num" type="number" value="20" min="0" max="100" step="any" name="spacing"></label>
+            <button type="button" class="act" id="recipe-generate">Generate levels</button>
+            <label class="field">New recipe set (%)<input class="input num" name="levels" required placeholder="0, 20, 40, 60, 80"></label>
+            <label class="field">Compute on<select class="select" name="location"><option value="local">This computer</option><option value="colab">Colab</option></select></label>
+            <button class="act primary" type="submit">Analyse recipe set</button>
+          </form>
+          <p class="caption" role="status" aria-live="polite"></p>
+        </div>
+      </section>
+
+      <section class="block" id="cht-result-study" aria-labelledby="cht-result-title" data-checkpoint-hidden hidden>
+        <div class="block-head">
+          <h2 id="cht-result-title">OpenFOAM study</h2>
+          <button id="cht-open-workflow" class="act sm" type="button">Open workflow</button>
+        </div>
+        <div class="card cht-result-card">
+          <p class="caption">Open a Thego stage to see its 3D design, fields and convergence. OpenFOAM rows show the strict-mesh thermal and constraint checks.</p>
+          <div class="cht-table" id="cht-result-table" role="region" aria-labelledby="cht-result-title" tabindex="0"></div>
+        </div>
+      </section>
+
+      <section class="block" aria-labelledby="h-design">
+        <div class="block-head">
+          <h2 id="h-design" tabindex="-1">Design</h2>
+          <div class="island-entry">
+            <span class="meta" id="meta-design"></span>
+            <button class="act sm" id="diagnostic-result-link" type="button" aria-haspopup="dialog" aria-controls="problem1-diagnostic-dialog" hidden>View diagnosis</button>
+            <button class="act sm" id="mechanics-open" type="button" aria-haspopup="dialog" hidden>Thermal stress</button>
+            <a class="act sm" id="analyzer-open" target="_blank" rel="noopener" hidden>Analyze ↗</a>
+            <button class="act sm" id="engineering-export-open" type="button" aria-haspopup="dialog" aria-controls="engineering-export-dialog" hidden>Export original design</button>
+            <button class="act sm" id="island-open" type="button" aria-haspopup="dialog" aria-controls="island-dialog" hidden>Island impact</button>
+          </div>
+        </div>
+        <div class="card result-controls" id="cad-result-controls" hidden>
+          <div class="result-control-row">
+            <label class="result-source-control"><span>Result source</span><select class="select" id="result-source"></select></label>
+            <div class="result-quick-layers" id="result-quick-layers">
+              <div class="result-domains" id="result-domains" role="group" aria-label="Result visibility">
+                <label class="result-toggle" title="Solid parts">
+                  <input class="result-sr-only" type="checkbox" id="result-solids" checked><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8 14 5v6L8 14.2 2 11V5zM2 5l6 3.2L14 5M8 8.2v6"/></svg>
+                  <span class="result-toggle-name">Solid parts</span>
+                </label>
+                <label class="result-toggle" title="Cold plate">
+                  <input class="result-sr-only" type="checkbox" id="result-coldplate" checked><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 6.5 8 3l6.5 3.5L8 10zM1.5 6.5V10L8 13.5l6.5-3.5V6.5M8 10v3.5"/></svg>
+                  <span class="result-toggle-name" id="result-coldplate-label">Cold plate</span>
+                </label>
+                <label class="result-toggle" id="result-fluid-label" title="Coolant">
+                  <input class="result-sr-only" type="checkbox" id="result-fluid"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8C6.4 4.4 4 6.7 4 9.5a4 4 0 0 0 8 0c0-2.8-2.4-5.1-4-7.7z"/></svg>
+                  <span class="result-toggle-name">Coolant</span>
+                </label>
+                <label class="result-toggle" title="Baseline streamlines">
+                  <input class="result-sr-only" type="checkbox" id="result-flow"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4h8a1.5 1.5 0 1 0-1.5-1.5M2 8h11a1.5 1.5 0 1 0-1.5-1.5M2 12h7a1.5 1.5 0 1 1-1.5 1.5"/></svg>
+                  <span class="result-toggle-name" id="result-flow-toggle-label">Baseline streamlines</span>
+                </label>
+              </div>
+            </div>
+            <span class="result-sr-only" id="result-live-status" role="status"></span>
+            <details class="result-layers" id="result-layers">
+              <summary class="icon-btn" aria-label="Layers" title="Layers"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 5 8 1.7 14.5 5 8 8.3zM1.5 8.2 8 11.5l6.5-3.3M1.5 11.4 8 14.7l6.5-3.3"/></svg><span>Layers</span></summary>
+              <div class="result-layer-list" id="result-layer-list">
+                <details class="result-parts" id="result-parts">
+                  <summary>Solid visibility</summary>
+                  <div id="result-part-list"></div>
+                </details>
+                <div class="result-provenance">
+                  <span id="result-source-label"></span>
+                  <span id="result-flow-label"></span>
+                  <span id="result-load-status"></span>
+                </div>
+                <button class="act sm" id="result-audit" type="button" aria-haspopup="dialog" hidden>Audit</button>
+              </div>
+            </details>
+          </div>
+        </div>
+        <div class="grid-2 design-panels">
+          <div class="card panel" id="panel-3d">
+            <div class="panel-head">
+              <h3><span class="panel-title" id="v3d-title">Diamond distribution</span><span class="info" tabindex="0" role="button" data-help="panel.3d" aria-label="What is this?">i</span></h3>
+              <span class="sub" id="v3d-sub" title="3D · drag to orbit">3D · drag to orbit</span>
+              <div class="tools">
+                <button class="expand-btn" data-expand="panel-3d" aria-label="Expand 3D view" title="Expand"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5L9 7M2.5 13.5L7 9"/></svg></button>
+              </div>
+            </div>
+            <div class="viewer v3d" id="v3d"><canvas id="v3d-model" tabindex="0" aria-label="3D model. Arrow keys rotate, Shift plus arrow rolls, Home resets."></canvas>
+              <canvas class="preview-axes" id="v3d-axes" aria-hidden="true"></canvas>
+              <canvas class="result-port-overlay" id="v3d-ports" aria-hidden="true" hidden></canvas>
+              <div class="overlay"><span class="hint" id="v3d-hint">scroll to zoom · double-click to reset</span><div class="cbar" id="v3d-cbar"></div></div>
+            </div>
+            <div class="slider-row"><span id="v3d-thr-label">Show v<sub>d</sub> ≥</span><input type="range" id="v3d-thr" min="0.02" max="0.6" step="0.01" value="0.15" aria-label="Diamond fraction threshold"><span class="val" id="v3d-thr-val">0.15</span><label class="toggle" title="Show model outlines"><input type="checkbox" id="v3d-edges" checked>Outline</label></div>
+            <div class="distribution-fraction" id="distribution-fraction" hidden><span class="caption" id="distribution-fraction-facts"></span><button class="link-btn" id="distribution-fraction-details" type="button">Details</button></div>
+            <div class="slider-row" id="v3d-cover-row" hidden><label for="v3d-cover">Cover</label><select class="select" id="v3d-cover"><option value="hidden">Hidden</option><option value="translucent">Translucent</option><option value="solid">Solid</option></select></div>
+          </div>
+
+          <div class="card panel" id="panel-slice">
+            <div class="panel-head">
+              <h3>Field slice<span class="info" tabindex="0" role="button" data-help="panel.slice" aria-label="What is this?">i</span></h3>
+              <div class="tools">
+                <div class="chips" id="field-seg" role="group" aria-label="Field">
+                  <button data-field="vd_phys" aria-pressed="true">v<sub>d</sub></button>
+                  <button data-field="T" aria-label="Temperature" aria-pressed="false">T</button>
+                  <button data-field="kappa" aria-pressed="false">κ</button>
+                  <button data-field="speed" aria-label="Flow speed" aria-pressed="false" hidden>|U|</button>
+                  <button data-field="p" aria-label="Static pressure" aria-pressed="false" hidden>p</button>
+                </div>
+                <div class="chips" id="plane-seg" role="group" aria-label="Section">
+                  <button data-plane="xy" aria-pressed="true">Top</button>
+                  <button data-plane="xz" aria-pressed="false">Front</button>
+                  <button data-plane="yz" aria-pressed="false">Side</button>
+                </div>
+                <button class="expand-btn" data-expand="panel-slice" aria-label="Expand slice view" title="Expand"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5L9 7M2.5 13.5L7 9"/></svg></button>
+              </div>
+            </div>
+            <div class="viewer" id="slice"><canvas></canvas>
+              <div class="overlay"><span class="hint" id="slice-hint"></span><div class="cbar" id="slice-cbar"></div></div>
+            </div>
+            <div class="slider-row"><span id="slice-axis">z</span><input type="range" id="slice-pos" min="0" max="0" step="1" value="0" aria-label="Slice position"><span class="val" id="slice-val">—</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="block" aria-labelledby="h-conv" data-checkpoint-hidden>
+        <div class="block-head"><h2 id="h-conv">Convergence</h2><span class="meta" id="meta-conv"></span></div>
+        <div class="grid-2">
+          <div class="card panel" id="panel-temp">
+            <div class="panel-head">
+              <h3>Junction temperature<span class="info" tabindex="0" role="button" data-help="panel.temp" aria-label="What is this?">i</span></h3>
+              <div class="tools">
+                <button class="expand-btn" data-expand="panel-temp" aria-label="Expand chart" title="Expand"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5L9 7M2.5 13.5L7 9"/></svg></button></div>
+            </div>
+            <div class="legend legend-row" id="legend-temp"></div>
+            <div class="chart" id="chart-temp"></div>
+          </div>
+          <div class="card panel" id="panel-vol">
+            <div class="panel-head">
+              <h3>Diamond volume<span class="info" tabindex="0" role="button" data-help="panel.vol" aria-label="What is this?">i</span></h3>
+              <span class="sub" id="volume-chart-unit">% of Design parts</span>
+              <div class="tools">
+                <button class="expand-btn" data-expand="panel-vol" aria-label="Expand chart" title="Expand"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5L9 7M2.5 13.5L7 9"/></svg></button></div>
+            </div>
+            <div class="legend legend-row" id="legend-vol"></div>
+            <div class="chart" id="chart-vol"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="block" aria-labelledby="h-record" data-checkpoint-hidden>
+        <div class="block-head"><h2 id="h-record">Record</h2><span class="meta" id="meta-record"></span></div>
+        <div class="card record">
+          <div class="tabs" role="tablist">
+            <button role="tab" data-tab="log" aria-selected="true">Log</button>
+            <button role="tab" data-tab="table" aria-selected="false">Iterations</button>
+            <button role="tab" data-tab="summary" aria-selected="false">Summary &amp; BOM</button>
+          </div>
+          <div class="tabpane active" id="tab-log"><div class="log" id="log"><span style="color:var(--ink-3)">No run yet.</span></div></div>
+          <div class="tabpane" id="tab-table"></div>
+          <div class="tabpane" id="tab-summary">
+            <div id="summary-content"><span style="color:var(--ink-3)">Results appear here after a run finishes.</span></div>
+            <div class="summary-actions" id="summary-actions" hidden>
+              <a class="icon-btn" id="manufacturing-download" download>Download manufacturing CSV</a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <main class="main model-setup" id="step-setup" aria-labelledby="step-setup-heading" hidden>
+      <header class="step-setup-header">
+        <button class="icon-btn" id="step-back" type="button">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M14 8H3m4-4L3 8l4 4"/></svg>
+          Results
+        </button>
+        <div class="step-heading">
+          <h1 id="step-setup-heading" tabindex="-1">STEP setup</h1>
+          <p class="caption" id="step-file-meta"></p>
+        </div>
+        <div class="step-save-actions">
+          <span class="step-save-status caption" id="step-save-status" role="status"></span>
+          <button class="icon-btn step-save" id="step-save" type="button" aria-label="Save setup" aria-describedby="step-save-status">
+            <span class="step-save-label">Save setup</span>
+            <span class="step-save-spinner" aria-hidden="true"></span>
+          </button>
+        </div>
+      </header>
+      <details class="card cht-workflow" id="cht-workflow">
+        <summary class="cht-heading">
+          <span class="cht-title">OpenFOAM verification workflow</span>
+          <span class="cht-pill" id="cht-summary-state" hidden></span>
+          <span class="cht-caret" aria-hidden="true"></span>
+        </summary>
+        <div class="cht-body">
+          <section class="cht-section" aria-labelledby="cht-mesh-title">
+            <header class="cht-section-head">
+              <h3 id="cht-mesh-title">Meshes and materials</h3>
+              <p class="caption" id="cht-binding"></p>
+            </header>
+            <div class="cfd-entry cfd-optional" id="cfd-entry" hidden>
+              <button type="button" class="act primary" id="cfd-open" aria-haspopup="dialog">CFD Setup</button>
+              <button type="button" class="act" id="cfd-inspect" hidden aria-haspopup="dialog">Review mesh</button>
+              <button type="button" class="act" id="cfd-series" aria-haspopup="dialog">Standalone studies</button>
+              <span class="caption" id="cfd-summary"></span>
+            </div>
+            <details class="cht-fold" id="cht-shared-files" open>
+              <summary><span class="cht-caret" aria-hidden="true"></span>Generate a shared STEP mesh</summary>
+              <form id="cht-operating-form" class="cht-fold-body">
+                <div class="cht-fields">
+                  <label>Operating file<input class="input" name="file" type="file" accept=".md,.json" required></label>
+                </div>
+                <div class="cht-form-footer">
+                  <button class="act" type="submit">Review operating file</button>
+                  <button class="act primary" type="button" id="cht-operating-prepare" hidden>Generate shared mesh</button>
+                </div>
+                <div id="cht-operating-preview" class="caption" aria-live="polite" hidden></div>
+              </form>
+            </details>
+            <details class="cht-fold" id="cht-mesh-files">
+              <summary><span class="cht-caret" aria-hidden="true"></span><span id="cht-mesh-label">Bind mesh files</span></summary>
+              <form id="cht-bind-form" class="cht-fold-body">
+                <p class="caption">Use the strict hex mesh in OpenFOAM and its solid mother mesh in Thego.</p>
+                <div class="cht-fields">
+                  <label>Strict OpenFOAM mesh<input class="input" name="mesh" type="file" accept=".gz" required></label>
+                  <label>Gmsh mother mesh<input class="input" name="mother" type="file" accept=".gz" required></label>
+                </div>
+                <button class="act primary" type="submit">Bind meshes</button>
+              </form>
+            </details>
+          </section>
+          <section class="cht-section" id="study-branches" hidden>
+            <header class="cht-section-head">
+              <h3>Reuse a copper baseline</h3>
+              <p class="caption" id="branch-current"></p>
+            </header>
+            <div class="branch-row">
+              <label class="field">Saved study<select id="branch-source" class="select"></select></label>
+              <button type="button" id="branch-select" class="act">Open study</button>
+            </div>
+            <details class="cht-fold" id="branch-options">
+              <summary><span class="cht-caret" aria-hidden="true"></span>New optimisation study</summary>
+              <form id="branch-form" class="branch-options">
+                <p class="caption">Keep the original mesh, wall transfer, materials, loads and Problem 1 limit. Set local limits and grades in Optimiser and the two Problem panels.</p>
+                <p class="caption" id="branch-domain"></p>
+                <div class="branch-row">
+                  <label class="field">Problem 2 budget (% of Design parts)<input class="input num" id="branch-budget" type="number" step="any" min="0" max="100" required></label>
+                  <button class="act primary" type="submit">Create study</button>
+                </div>
+                <p class="caption" id="branch-volume"></p>
+                <p class="caption" id="branch-message" role="status"></p>
+              </form>
+            </details>
+          </section>
+          <form class="cht-section" id="cht-conditions" hidden aria-labelledby="cht-conditions-title">
+            <fieldset>
+              <header class="cht-section-head">
+                <h3 id="cht-conditions-title">Study setup</h3>
+                <p class="caption" id="cht-input-source">Uses the materials and part power saved in STEP parts. The far field is isothermal and no-slip.</p>
+                <p class="caption" id="cht-setup-dirty" hidden>Save STEP parts to start a new baseline with these edits.</p>
+              </header>
+              <div class="cht-fields">
+                <label><span id="cht-ambient-label">Ambient temperature (°C)</span><input class="input" name="ambient" type="number" step="any" required></label>
+                <label id="cht-inlet-field" hidden>Mean inlet speed (m/s)<input class="input" name="inlet_velocity" type="number" min="0" step="any" disabled></label>
+                <label>Problem 1 target<select class="select" name="limit_mode">
+                  <option value="absolute">Absolute junction temperature</option>
+                  <option value="copper-rise">Reduce pure-copper temperature rise</option>
+                </select></label>
+                <label id="cht-absolute-limit">Problem 1 temperature limit (°C)<input class="input" name="limit" type="number" step="any" required></label>
+                <label id="cht-rise-limit" hidden>Reduction of copper temperature rise (%)<input class="input" name="rise_reduction" type="number" min="0" max="100" step="any" value="5" disabled></label>
+                <label>Problem 2 diamond budget (% of Design parts)<input class="input" name="budget" type="number" min="0" max="100" step="any" required aria-describedby="cht-budget-range"></label>
+              </div>
+              <p class="caption cht-budget-range" id="cht-budget-range" aria-live="polite"></p>
+              <p class="caption" id="cht-target-detail" aria-live="polite" hidden></p>
+              <p class="caption fraction-hint" id="cht-local-fraction" aria-live="polite"></p>
+              <div class="cht-fields cht-regions">
+                <label>Design regions<select class="select" name="design" multiple size="5" required aria-describedby="cht-selection-help"></select></label>
+                <label>Junction-temperature monitors<select class="select" name="monitors" multiple size="5" required aria-describedby="cht-selection-help"></select></label>
+              </div>
+              <p class="caption" id="cht-selection-help">Hold Command or Ctrl to select more than one region.</p>
+              <details class="cht-fold">
+                <summary><span class="cht-caret" aria-hidden="true"></span>Advanced solver settings</summary>
+                <div class="cht-fold-body">
+                  <p class="caption" id="cht-convergence-help"></p>
+                  <div class="cht-fields">
+                    <label><span id="cht-iterations-label">Maximum OpenFOAM iterations</span><input class="input" name="iterations" type="number" min="100" max="20000" step="1" value="1600" required aria-describedby="cht-convergence-help"></label>
+                    <label>Runtime limit (h)<input class="input" name="runtime" type="number" min="0.25" max="336" step="any" value="48" required></label>
+                    <label>Gravity X (m/s²)<input class="input" name="gx" type="number" step="any" value="0" required></label>
+                    <label>Gravity Y (m/s²)<input class="input" name="gy" type="number" step="any" value="0" required></label>
+                    <label>Gravity Z (m/s²)<input class="input" name="gz" type="number" step="any" value="-9.81" required></label>
+                    <label>FEM/CFD replay tolerance (K)<input class="input" name="replay" type="number" min="0.01" step="any" value="5" required></label>
+                    <label>Peak drift tolerance (K)<input class="input" name="peak" type="number" min="0.001" step="any" value="0.5" required></label>
+                    <label>Heat balance tolerance (%)<input class="input" name="energy" type="number" min="0.01" max="10" step="any" value="2.5" required></label>
+                    <label id="cht-residual-field">OpenFOAM residual tolerance<input class="input" name="residual" type="number" min="0" max="1" step="any" required aria-describedby="cht-convergence-help"></label>
+                  </div>
+                  <label class="cht-checkbox"><input type="checkbox" name="radiation" checked> Include surface radiation using saved emissivities</label>
+                </div>
+              </details>
+              <div class="cht-form-footer">
+                <button class="act primary" type="submit">Run OpenFOAM baseline</button>
+              </div>
+            </fieldset>
+          </form>
+          <section class="cht-section" id="cht-actions" hidden aria-labelledby="cht-stages-title">
+            <header class="cht-section-head">
+              <h3 id="cht-stages-title">Optimisation and verification</h3>
+              <button class="act" type="button" id="cht-warm-open">Continue from checkpoint…</button>
+              <p class="caption" id="cht-next-stage">Run and validate the pure copper baseline first.</p>
+            </header>
+            <div class="cht-action-grid">
+              <div class="cht-action-group" role="group" aria-labelledby="cht-search-label">
+                <h4 id="cht-search-label">Thego optimisation</h4>
+                <button class="act" type="button" data-cht-stage="problem1">Optimise Problem 1</button>
+                <button class="act" type="button" data-cht-stage="problem2">Optimise Problem 2</button>
+              </div>
+              <div class="cht-action-group" role="group" aria-labelledby="cht-verify-label">
+                <h4 id="cht-verify-label">OpenFOAM verification</h4>
+                <button class="act" type="button" data-cht-stage="verify-problem1">Verify Problem 1</button>
+                <button class="act" type="button" data-cht-stage="verify-problem2">Verify Problem 2</button>
+              </div>
+            </div>
+            <button class="act cht-stop" type="button" id="cht-cancel" hidden disabled>Stop workflow job</button>
+          </section>
+          <p class="caption cht-status" id="cht-status" role="status"></p>
+          <section class="cht-section" id="cht-results-section" hidden aria-labelledby="cht-results-title">
+            <header class="cht-section-head"><h3 id="cht-results-title">Stage comparison</h3></header>
+            <div class="cht-table" id="cht-results" role="region" aria-labelledby="cht-results-title" tabindex="0"></div>
+            <details class="cht-fold" id="cht-log" hidden>
+              <summary><span class="cht-caret" aria-hidden="true"></span>Solver log</summary>
+              <div class="cht-fold-body">
+                <label class="cht-log-choice">Log stage <select class="select" id="cht-log-stage"></select></label>
+                <pre tabindex="0" aria-label="OpenFOAM solver log"></pre>
+              </div>
+            </details>
+          </section>
+        </div>
+      </details>
+      <div class="step-workspace">
+      <section class="card step-preview" id="step-preview" aria-label="STEP model preview">
+        <header class="step-panel-heading"><h2>Model preview</h2><label class="caption"><input type="checkbox" id="material-colors"> Color by material</label></header>
+        <div class="step-preview-tools" role="group" aria-label="Model view controls">
+          <div class="step-tool-group step-segment" role="group" aria-label="Move and zoom">
+            <button class="icon-btn" data-step-mode="orbit" type="button" title="Rotate" aria-label="Rotate" aria-pressed="true">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M14 7a6 6 0 1 0-1 4.5M14 2v5H9"/></svg>
+            </button>
+            <button class="icon-btn" data-step-mode="pan" type="button" title="Pan" aria-label="Pan" aria-pressed="false">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M8 1v14M1 8h14M5.5 3.5 8 1l2.5 2.5M5.5 12.5 8 15l2.5-2.5M3.5 5.5 1 8l2.5 2.5m9-5L15 8l-2.5 2.5"/></svg>
+            </button>
+            <button class="icon-btn" data-step-zoom="1.25" type="button" title="Zoom in" aria-label="Zoom in">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.3 10.3 3.5 3.5M4.7 7h4.6M7 4.7v4.6"/></svg>
+            </button>
+            <button class="icon-btn" data-step-zoom="0.8" type="button" title="Zoom out" aria-label="Zoom out">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.3 10.3 3.5 3.5M4.7 7h4.6"/></svg>
+            </button>
+            <button class="icon-btn" id="step-reset-view" type="button" title="Reset view" aria-label="Reset view">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M6 2H2v4m8-4h4v4M2 10v4h4m8-4v4h-4"/><circle cx="8" cy="8" r="2"/></svg>
+            </button>
+          </div>
+          <div class="step-tool-group step-segment" role="group" aria-label="View presets">
+            <button class="icon-btn" data-step-view="top" type="button" title="Top view">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="1"/><path d="M3 6h10"/></svg>
+              Top
+            </button>
+            <button class="icon-btn" data-step-view="front" type="button" title="Front view">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="1"/><path d="M3 10h10"/></svg>
+              Front
+            </button>
+            <button class="icon-btn" data-step-view="side" type="button" title="Side view">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="1"/><path d="M10 3v10"/></svg>
+              Side
+            </button>
+          </div>
+          <div class="step-tool-group step-segment" role="group" aria-label="Camera projection">
+            <button class="icon-btn" data-step-projection="orthographic" type="button" title="Orthographic projection" aria-label="Orthographic projection" aria-pressed="false">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><path d="M2.5 6.5h7v7h-7zm4-4h7v7m0 0-4 4m0-7 4-4m-11 4 4-4"/></svg>
+            </button>
+            <button class="icon-btn" data-step-projection="perspective" type="button" title="Perspective projection" aria-label="Perspective projection" aria-pressed="true">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><path d="M2.5 5.5h8v8h-8zm2-2h9v7m0 0-3 3m0-8 3-2m-11 2 2-2"/></svg>
+            </button>
+          </div>
+          <div class="step-tool-group step-display-tools" role="group" aria-label="Model display">
+            <label class="step-tool-label" title="Model opacity">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11Z" fill="currentColor" stroke="none"/></svg>
+              <input id="step-opacity" type="range" min="10" max="100" value="100" aria-label="Model opacity">
+            </label>
+            <label class="step-tool-label" title="Show parts by role">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 3h12L9.5 8v4l-3 1V8Z"/></svg>
+              <select class="select" id="step-role-filter" aria-label="Visible roles"></select>
+            </label>
+          </div>
+        </div>
+        <div class="viewer">
+          <canvas id="step-model" tabindex="0" aria-label="STEP model. Arrow keys move the view, plus and minus zoom, Home resets."></canvas>
+          <canvas class="preview-axes" id="step-axes" aria-hidden="true"></canvas>
+          <output id="step-selection" class="step-selection" aria-label="Highlighted part"></output>
+        </div>
+      </section>
+      <section class="card step-editor" aria-label="STEP configuration">
+        <header class="step-panel-heading">
+          <h2>Setup</h2>
+          <a class="icon-btn" id="step-source">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M8 2v8m-3-3 3 3 3-3M3 11v2h10v-2"/></svg>
+            Download STEP
+          </a>
+        </header>
+        <fieldset class="step-editor-fields" id="step-editor" aria-label="STEP material and mesh settings">
+          <div class="step-mesh-tools">
+            <label class="step-mesh-label">Mesh size
+              <span class="step-unit-field">
+                <input id="step-mesh-size" class="input num" type="number" min="0" step="any" aria-label="Mesh size (mm)" required>
+                <span aria-hidden="true">mm</span>
+              </span>
+            </label>
+          </div>
+          <div class="step-editor-tools">
+            <p class="caption" id="step-diamond-note" hidden>A 100% insert uses dense pure diamond with zero porosity. Set its conductivity in the Diamond k column. LFA data only needs to cover the composite range.</p>
+          </div>
+          <div class="step-editor-scroll" id="step-editor-scroll" role="region" aria-label="Material card settings" tabindex="0">
+            <section id="step-registry" class="step-registry" aria-label="Part material" hidden></section>
+          </div>
+        </fieldset>
+      </section>
+      </div>
+      <section class="card step-parts-panel" aria-label="STEP parts">
+        <fieldset class="step-editor-fields" id="step-part-fields" aria-label="STEP part parameters">
+          <header class="step-panel-heading step-parts-heading">
+            <h2>STEP parts</h2>
+            <div class="step-parts-tools">
+              <label class="step-part-search">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.3 10.3 3.1 3.1"/></svg>
+                <input class="input" id="step-part-filter" type="search" aria-label="Find a part" placeholder="Find a part" aria-controls="step-parts">
+              </label>
+              <button class="icon-btn" id="step-defaults" type="button" title="Fill missing material values for the selected part" disabled>Use defaults</button>
+              <button class="icon-btn" id="step-import-cfd-materials" type="button" hidden>Import material CSV</button>
+              <input id="step-cfd-materials-file" type="file" accept=".csv" hidden>
+              <button class="icon-btn" id="step-use-bound-materials" type="button" hidden>Load bound materials</button>
+            </div>
+          </header>
+          <div class="batch-tools">
+            <button type="button" class="act primary" id="pick-material">Choose material</button>
+            <button type="button" class="act" id="check-visible">Select visible</button>
+            <button type="button" class="act" id="uncheck-parts">Clear</button>
+            <select class="select" id="copy-from" aria-label="Copy material from"></select>
+            <button type="button" class="act" id="copy-material">Copy material</button>
+            <button type="button" class="act" id="undo-material" hidden>Undo assignment</button>
+            <button type="button" class="act" id="check-materials">Check materials</button>
+            <span id="batch-status" class="caption" role="status"></span>
+          </div>
+          <div id="assignment-issues" class="batch-tools" hidden></div>
+          <div class="step-table-scroll" id="step-table-scroll" role="region" aria-label="Part parameter table" tabindex="0">
+            <table class="step-table" id="step-parts"></table>
+            <p class="step-parts-empty caption" id="step-parts-empty" hidden>No parts match this search.</p>
+          </div>
+        </fieldset>
+        <footer class="step-table-footer">
+          <span id="step-part-count" class="caption" role="status"></span>
+          <label class="step-column-scroll">
+            Scroll columns
+            <input id="step-column-scroll" type="range" min="0" max="0" value="0" aria-controls="step-table-scroll" disabled>
+          </label>
+        </footer>
+      </section>
+    </main>
+  </div>
+</div>
+
+<div class="popover" id="runs-pop" role="dialog" aria-labelledby="runs-title">
+  <div class="run-pop-header">
+    <div><h2 id="runs-title">Runs</h2><p class="caption" id="runs-count" role="status"></p></div>
+    <button class="act" id="runs-import" type="button" aria-haspopup="dialog" disabled>Import results</button>
+  </div>
+  <div class="run-pop-scope">
+    <label for="runs-project">Project</label>
+    <select class="select" id="runs-project"><option value="all">All projects</option></select>
+  </div>
+  <div id="runs-list"></div>
+</div>
+<div class="runbar" id="runbar" role="status" aria-live="polite" hidden></div>
+<div class="scrim" id="scrim" hidden></div>
+<div class="tooltip" id="tooltip" role="tooltip"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<dialog class="case-dialog island-dialog" id="island-dialog" aria-labelledby="island-title">
+  <header class="island-head">
+    <div><h2 id="island-title">Island impact</h2><p class="caption" id="island-baseline"></p></div>
+    <button type="button" class="act sm" id="island-close" autofocus>Close</button>
+  </header>
+  <div class="island-settings">
+    <label>Threshold (%)<input class="input" id="island-threshold" aria-describedby="island-limits" type="number" min="0" step="any"></label>
+    <label>Connected region<select class="select" id="island-region"></select></label>
+    <label>Change<select class="select" id="island-action">
+      <option value="remove">Remove island</option><option value="set">Set diamond fraction</option>
+      <option value="grow">Grow one layer</option><option value="trim">Trim boundary</option>
+    </select></label>
+    <label id="island-fraction-field" hidden>Diamond fraction (%)<select aria-label="Discrete diamond fraction (%)" class="select" id="island-level"></select>
+      <input aria-label="Continuous diamond fraction (%)" class="input" type="number" min="0" step="any" id="island-fraction" aria-describedby="island-limits" hidden></label>
+    <label id="island-edge-field" hidden>Trim edge<select class="select" id="island-edge">
+      <option value="all">All exposed edges</option><option value="y+">Y maximum</option><option value="y-">Y minimum</option>
+      <option value="x+">X maximum</option><option value="x-">X minimum</option><option value="z+">Z maximum</option><option value="z-">Z minimum</option>
+    </select></label>
+  </div>
+  <p class="caption" id="island-limits"></p>
+  <div class="island-balance"><label><input type="checkbox" id="island-equal"> Keep total diamond mass</label>
+    <span class="caption" id="island-transfer"></span></div>
+  <section aria-label="Affected manufacturing voxels" class="island-plot" hidden id="island-plot">
+    <div class="island-plot-head"><span>STEP voxel centres · mm</span>
+      <select class="select" id="island-plane" aria-label="Voxel projection"><option value="xy">Top (XY)</option><option value="xz">Front (XZ)</option><option value="yz">Side (YZ)</option></select></div>
+    <div class="island-maps"><figure><figcaption>Original</figcaption><canvas id="island-before" role="img" aria-label="Original voxel distribution"></canvas></figure>
+      <figure><figcaption>Proposed</figcaption><canvas id="island-after" role="img" aria-label="Proposed voxel distribution"></canvas></figure></div>
+    <div class="island-key"><span><i class="selected"></i>Selected region</span><span><i class="changed"></i>Changed voxel</span>
+      <span class="caption" id="island-footprint"></span></div>
+  </section>
+  <div class="island-evaluate"><span id="island-status" role="status" aria-live="polite"></span>
+    <div class="island-export-actions">
+      <button class="act" id="island-export" type="button" aria-haspopup="dialog" aria-controls="engineering-export-dialog" hidden disabled>Export evaluated change</button>
+      <button class="act primary" id="island-evaluate" type="button" disabled>Evaluate peak temperature</button>
+    </div>
+  </div>
+  <div class="island-table" id="island-results" role="region" aria-label="Calculated comparisons" tabindex="0" hidden>
+    <table><thead><tr><th>Change</th><th>Voxels¹</th><th>T<sub>max</sub> (K)</th><th>ΔT<sub>max</sub> (mK)</th><th>Δ diamond (g)</th><th id="island-margin">Margin</th><th>Constraint</th></tr></thead><tbody id="island-rows"></tbody></table>
+    <p class="caption">¹ At or above the selected threshold in the affected region. Positive ΔT means hotter. 1 mK = 0.001 K.</p>
+  </div>
+</dialog>
+
+<dialog class="case-dialog engineering-dialog" id="engineering-export-dialog" aria-labelledby="engineering-export-title">
+  <header class="engineering-head">
+    <div><h2 id="engineering-export-title">Export engineering package</h2><p id="engineering-export-source"></p></div>
+    <button class="act sm" id="engineering-export-close" type="button" autofocus>Close</button>
+  </header>
+  <form id="engineering-export-form">
+    <fieldset class="engineering-formats">
+      <legend>Formats</legend>
+      <label><input type="checkbox" name="format" value="step"> STEP material regions</label>
+      <p id="engineering-export-step-note">Design-region boundaries follow the faceted solver mesh. The original CAD is in <code>reference/source.step</code>.</p>
+      <label><input type="checkbox" name="format" value="openfoam"> OpenCFD v2512 · solid conduction</label>
+      <label><input type="checkbox" name="format" value="calculix"> CalculiX thermal stress</label>
+    </fieldset>
+    <section id="engineering-export-mechanics" class="engineering-mechanics" hidden>
+      <div id="engineering-export-transfer" hidden>
+        <label>Temperature source
+          <select id="engineering-export-field" class="select" aria-describedby="engineering-export-hint"></select>
+        </label>
+        <p id="engineering-export-hint"></p>
+      </div>
+      <label>CalculiX inputs
+        <select id="engineering-export-mode" class="select">
+          <option value="">Choose a material and support input</option>
+          <option value="custom">Enter my properties and supports</option>
+          <option value="demo">Use demonstration values and 3-2-1 point supports</option>
+        </select>
+      </label>
+      <p id="engineering-export-demo" class="engineering-demo" hidden>Demonstration only. Uses illustrative elastic properties and three point restraints.</p>
+      <div id="engineering-export-custom" hidden>
+        <label>Mechanics JSON
+          <textarea class="input engineering-json" id="engineering-export-json" rows="8" spellcheck="false" aria-describedby="engineering-export-json-help"></textarea>
+        </label>
+        <details id="engineering-export-json-help" class="engineering-help">
+          <summary>Input fields and units</summary>
+          <p>Enter <code>stress_free_temperature_K</code>, <code>materials</code> and <code>support</code>.</p>
+          <p>Use <code>materials.by_role</code> for <code>heatsink</code>, <code>chip</code>, <code>tim1</code> and <code>fixed</code>. Use <code>by_entity</code> with STEP solid IDs for overrides.</p>
+          <p>Each material needs <code>youngs_modulus_GPa</code>, <code>poisson_ratio</code> and <code>cte_ppm</code>. A <code>table</code> can specify elastic properties and CTE by <code>volume_fraction</code>. Heatsinks can use <code>"cte_source": "thermal_model"</code>.</p>
+          <p>Use <code>"mode": "coordinates"</code> in <code>support</code> and list <code>constraints</code> with <code>point_mm</code>, <code>tolerance_mm</code> and <code>dofs</code> (1 for X, 2 for Y, 3 for Z).</p>
+        </details>
+      </div>
+    </section>
+    <p id="engineering-export-info">The ZIP includes the original STEP, the selected voxel distribution and a manifest. Thego recalculates the steady temperatures for this export.</p>
+    <footer class="engineering-footer">
+      <span id="engineering-export-status" role="status" aria-live="polite"></span>
+      <button class="act primary" id="engineering-export-download" type="submit">Download ZIP</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog class="case-dialog" id="case-dialog" aria-labelledby="case-dialog-title">
+  <form id="case-dialog-form">
+    <h2 id="case-dialog-title"></h2>
+    <p class="caption" id="case-dialog-id"></p>
+    <label id="case-dialog-name-field">
+      Case name
+      <input class="input" id="case-dialog-name" type="text" maxlength="120" spellcheck="false">
+    </label>
+    <p id="case-dialog-delete-text" hidden>
+      <strong id="case-dialog-delete-name"></strong> and the files in its case folder will move to the case trash, including the local STEP copy and saved results.
+    </p>
+    <p class="form-error" id="case-dialog-error" role="alert" hidden></p>
+    <div class="case-dialog-actions">
+      <button class="act" id="case-dialog-cancel" type="button">Cancel</button>
+      <button class="act primary" id="case-dialog-submit" type="submit"></button>
+    </div>
+  </form>
+</dialog>
+<dialog class="case-dialog" id="project-dialog" aria-labelledby="project-dialog-title">
+  <form id="project-dialog-form">
+    <h2 id="project-dialog-title"></h2>
+    <p class="caption" id="project-dialog-case" hidden></p>
+    <label id="project-dialog-name-field" hidden>
+      Project name
+      <input class="input" id="project-dialog-name" type="text" maxlength="120" spellcheck="false" required>
+    </label>
+    <label id="project-dialog-destination-field" hidden>
+      Destination project
+      <select class="select" id="project-dialog-destination" required></select>
+    </label>
+    <p class="form-error" id="project-dialog-error" role="alert" hidden></p>
+    <div class="case-dialog-actions">
+      <button class="act" id="project-dialog-cancel" type="button">Cancel</button>
+      <button class="act primary" id="project-dialog-submit" type="submit"></button>
+    </div>
+  </form>
+</dialog>
+<dialog class="case-dialog" id="step-leave-dialog" aria-labelledby="step-leave-title" aria-describedby="step-leave-description">
+  <form method="dialog">
+    <h2 id="step-leave-title">Unsaved STEP setup</h2>
+    <p id="step-leave-description">Save your changes before opening another case?</p>
+    <div class="case-dialog-actions">
+      <button class="act" type="submit" value="cancel" autofocus>Cancel</button>
+      <button class="act" type="submit" value="discard">Discard</button>
+      <button class="act primary" type="submit" value="save">Save setup</button>
+    </div>
+  </form>
+</dialog>
+<dialog class="case-dialog" id="run-dialog" aria-labelledby="run-dialog-title">
+  <form id="run-dialog-form">
+    <h2 id="run-dialog-title"></h2>
+    <label id="run-name-field" hidden>
+      Run name
+      <input class="input" id="run-name" type="text" maxlength="120" required spellcheck="false">
+    </label>
+    <p id="run-delete-text" hidden>
+      The result files for <strong id="run-delete-name"></strong> will move to the local run trash.
+    </p>
+    <div id="run-archive-field" hidden>
+      <p class="caption">Import into <strong id="run-import-project"></strong></p>
+      <p id="run-archive-help" class="caption">Choose a ZIP of a Thego result folder or case folder. For STEP results, include the case folder so the geometry can load.</p>
+      <label>
+        Result ZIP
+        <input id="run-archive" type="file" name="file" accept=".zip,application/zip" required aria-describedby="run-archive-help">
+      </label>
+    </div>
+    <p class="form-error" id="run-dialog-error" role="alert" hidden></p>
+    <div class="case-dialog-actions">
+      <button class="act" id="run-dialog-cancel" type="button">Cancel</button>
+      <button class="act primary" id="run-dialog-submit" type="submit"></button>
+    </div>
+  </form>
+</dialog>
+<dialog class="case-dialog warm-dialog" id="warm-dialog" aria-labelledby="warm-title">
+  <form id="warm-form">
+    <h2 id="warm-title">Continue OpenFOAM baseline</h2>
+    <label>Source checkpoint<select class="select" id="warm-source" required></select></label>
+    <label>Calculation<select class="select" id="warm-action"><option value="continue">Continue with frozen physics</option><option value="radiation">New baseline with radiation</option></select></label>
+    <p class="caption" id="warm-evidence"></p>
+    <fieldset id="warm-materials" hidden><legend>Surface emissivity</legend>
+      <p id="warm-contact-note" class="caption"></p>
+      <div id="warm-epsilon"></div><label>Property source<input class="input" id="warm-reference" maxlength="1200"></label>
+      <button type="button" class="act" id="warm-save-draft">Save material draft</button>
+    </fieldset>
+    <label>Execution<select class="select" id="warm-location"><option value="local">Local OpenFOAM</option><option value="colab">Colab session</option></select></label>
+    <label>MPI ranks<select class="select" id="warm-ranks"></select></label>
+    <label>Additional iterations<input class="input" id="warm-steps" type="number" min="1" max="20000" value="300" required></label>
+    <label>Save every (iterations)<input class="input" id="warm-save" type="number" min="1" max="20000" value="100" required></label>
+    <label>Wall-time limit (h)<input class="input" id="warm-hours" type="number" min="0.25" max="336" step="0.25" value="4" required></label>
+    <p role="status" class="caption" id="warm-status"></p>
+    <section id="warm-trend" hidden aria-label="Heat balance">
+      <h3>Heat balance</h3><p id="warm-latest" class="caption"></p>
+      <canvas id="warm-chart" width="440" height="120" style="width:100%;height:auto" aria-label="Input, wet-wall and far-field heat in watts"></canvas>
+      <p class="caption" id="warm-flux"></p>
+    </section>
+    <div class="case-dialog-actions"><button class="act" type="button" id="warm-close">Close</button><button class="act primary" type="submit" id="warm-submit">Start baseline</button></div>
+  </form>
+</dialog>
+<dialog class="case-dialog problem1-diagnostic" id="problem1-diagnostic-dialog" aria-labelledby="problem1-diagnostic-title"
+  aria-describedby="problem1-diagnostic-description">
+  <h2 id="problem1-diagnostic-title">Problem 1 diagnosis</h2>
+  <p class="caption" id="problem1-diagnostic-description"></p>
+  <dl id="problem1-diagnostic-metrics" hidden></dl>
+  <p class="caption" id="problem1-diagnostic-peak-source" hidden></p>
+  <p id="problem1-diagnostic-reason" hidden></p>
+  <p class="caption" id="problem1-diagnostic-field-note" hidden></p>
+  <ul id="problem1-diagnostic-fields" aria-label="Temperature fields"></ul>
+  <p class="form-error" id="problem1-diagnostic-error" role="alert" hidden></p>
+  <div class="case-dialog-actions">
+    <button class="act" id="problem1-diagnostic-final" type="button" hidden>Open final recipe</button>
+    <button class="act" id="problem1-diagnostic-close" type="button" autofocus>Close</button>
+  </div>
+</dialog>
+<dialog class="case-dialog" id="checkpoint-dialog" aria-labelledby="checkpoint-title" aria-describedby="checkpoint-case">
+  <form method="dialog">
+    <h2 id="checkpoint-title"></h2>
+    <p class="caption" id="checkpoint-case"></p>
+    <p class="caption" id="checkpoint-source"></p>
+    <section class="card energy" id="audit-energy" aria-label="Thermal energy balance" hidden></section>
+    <dl id="checkpoint-metrics"></dl>
+    <button class="act" type="button" id="audit-warm-open" hidden>Continue from checkpoint…</button>
+    <div class="case-dialog-actions"><button class="act primary" type="submit" autofocus>Close</button></div>
+  </form>
+</dialog>
+<dialog class="case-dialog colab-dialog" id="colab-settings" aria-labelledby="colab-settings-title">
+  <form id="colab-settings-form">
+    <h2 id="colab-settings-title">Colab settings</h2>
+    <p class="caption">Use a named runtime from your signed-in Google Colab CLI. The selected task uploads its model or mesh and simulation inputs to that runtime.</p>
+    <label>Session name
+      <input class="input" name="session" type="text" maxlength="80" pattern="[A-Za-z0-9][A-Za-z0-9_.\-]*" required spellcheck="false" autocomplete="off">
+    </label>
+    <label>Python executable <span class="caption">Optional</span>
+      <input class="input" name="python" type="text" placeholder="Use the runtime's Python" spellcheck="false">
+    </label>
+    <label>OpenFOAM v2512 bashrc
+      <input class="input" name="foam_bashrc" type="text" required spellcheck="false">
+    </label>
+    <label>Cloud time limit (hours)
+      <input class="input" name="limit_h" type="number" min="0.01" max="336" step="any" required>
+    </label>
+    <p class="caption" id="colab-settings-status" role="status" hidden></p>
+    <div class="case-dialog-actions">
+      <button class="act" id="colab-settings-close" type="button">Close</button>
+      <button class="act" id="colab-settings-test" type="button">Test connection</button>
+      <button class="act primary" type="submit">Save settings</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="material-library" class="case-dialog library" aria-labelledby="lib-title">
+  <header class="lib-row">
+    <h2 id="lib-title">Material library</h2>
+    <button type="button" class="act" id="lib-mechanical">Mechanical cards</button>
+    <button type="button" class="act" id="lib-connect">Connection settings</button>
+    <button type="button" class="act" id="lib-csv">Import CSV</button>
+    <button type="button" class="act" id="lib-advanced">Property editor</button>
+    <button type="button" class="act primary" id="lib-new">New material</button>
+    <button type="button" class="icon-btn" id="lib-close" aria-label="Close library">✕</button>
+  </header>
+  <div class="lib-row">
+    <input type="search" class="input" id="lib-search" placeholder="Search materials" aria-label="Search materials" autofocus>
+    <select class="select" id="lib-source" aria-label="Source"><option>All sources</option><option>Local</option><option>CSV</option><option>Thereg</option><option>Recent</option><option>Archived</option></select>
+    <select class="select" id="lib-category" aria-label="Category"></select>
+    <button type="button" class="act" id="lib-refresh">Refresh</button>
+  </div>
+  <div class="lib-row">
+    <div id="lib-views" role="group" aria-label="Property view"></div>
+    <select class="select" id="lib-task" aria-label="Check properties for"><option value="">All checks</option></select>
+    <select class="select" id="lib-status" aria-label="Property coverage" hidden><option value="">All states</option><option>Ready</option><option>Partial</option><option>Missing</option></select>
+    <button type="button" class="act" id="lib-supplements" title="Preview literature data or estimate Cu / diamond properties">+ References</button>
+  </div>
+  <div class="library-grid">
+    <div class="lib-scroll" id="lib-scroll" tabindex="0" role="region" aria-label="Material list">
+      <table aria-label="Materials">
+        <thead><tr>
+          <th scope="col"><div class="lib-heading">Material
+            <span id="lib-pan" hidden>
+              <button type="button" class="icon-btn" id="lib-left" aria-controls="lib-scroll" aria-label="Scroll materials left" title="Scroll left">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m10 3-5 5 5 5"/></svg>
+              </button>
+              <button type="button" class="icon-btn" id="lib-right" aria-controls="lib-scroll" aria-label="Scroll materials right" title="Scroll right">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg>
+              </button>
+            </span>
+          </div></th>
+          <th>Source</th><th>k<small>W/mK</small></th><th>ρ<small>kg/m³</small></th><th>Cp<small>J/kgK</small></th>
+        </tr></thead>
+        <tbody id="lib-rows"></tbody>
+      </table>
+      <p class="caption" id="lib-empty"></p>
+    </div>
+    <aside id="lib-details" aria-label="Material details"></aside>
+  </div>
+  <footer><span id="lib-count"></span><div id="lib-target"></div><div role="status" id="lib-message"></div></footer>
+</dialog>
+<dialog class="case-dialog library" id="lib-import" aria-labelledby="csv-title">
+  <header class="lib-row"><h2 id="csv-title">Import materials</h2><button class="act" id="csv-template">Download template</button><button class="act" id="csv-templates">Table templates</button><button class="act" id="csv-close">Close</button></header>
+  <div class="lib-row"><input type="file" accept=".csv,.zip" multiple id="csv-file" aria-label="Materials CSV"><select id="csv-duplicates" class="select" aria-label="Duplicate names"><option value="skip">Skip existing names</option><option value="version">Create new versions</option></select></div>
+  <section id="csv-columns"></section>
+  <div class="lib-row"><button class="act" id="csv-preview">Preview import</button><button class="act primary" id="csv-save" disabled>Confirm import</button><span id="csv-status" role="status"></span></div>
+  <div id="csv-report" class="lib-scroll"></div>
+</dialog>
+<script src="/static/select_label.js?v=1"></script>
+<script src="/plugins/thermal_registry/static/property_editor.js?v=41"></script>
+<script src="/plugins/thermal_registry/static/matrix.js?v=41"></script>
+<script src="/plugins/thermal_registry/static/coverage.js?v=41"></script>
+<script src="/plugins/thermal_registry/static/supplements.js?v=41"></script>
+<script src="/plugins/thermal_registry/static/library.js?v=41"></script>
+<script src="/plugins/thermal_registry/static/csv.js?v=33"></script>
+<script src="/plugins/thermal_registry/static/profiles.js?v=10"></script>
+<script src="/plugins/thermal_registry/static/registry.js?v=11"></script>
+<script src="/static/cad_setup_table.js?v=34"></script>
+<script src="/static/material_assignment.js?v=41"></script>
+<script src="/static/cad_cases.js?v=34"></script>
+<script src="/static/cad_views.js?v=5"></script>
+<script src="/static/preview3d.js?v=6"></script>
+<script src="/static/cad_setup_preview.js?v=5"></script>
+<script src="/static/case_actions.js"></script>
+<script src="/static/projects.js?v=1"></script>
+<script src="/static/analyzer_entry.js?v=1"></script>
+<script src="/static/problem1_diagnostics.js?v=2"></script>
+<script src="/static/energy.js?v=1"></script>
+<script src="/static/run_history.js?v=18"></script>
+<script src="/static/result_layers.js?v=14"></script>
+<script src="/static/budget_range.js?v=6"></script>
+<script src="/static/local_fraction.js?v=6"></script>
+<script src="/static/checkpoint_actions.js?v=3"></script>
+<script src="/static/cfd_view.js?v=1"></script>
+<script src="/static/cfd_series.js?v=1"></script>
+<script src="/static/cfd_setup.js?v=1"></script>
+<script src="/static/study_branches.js?v=1"></script>
+<script src="/static/cht_workflow.js?v=23"></script>
+<script src="/static/colab.js?v=5"></script>
+<script src="/static/transient_trace.js?v=1"></script>
+<script src="/static/island_impact.js?v=5"></script>
+<script src="/static/mechanics_view.js?v=1"></script>
+<script src="/static/mechanical_materials.js?v=1"></script>
+<script src="/static/mechanics.js?v=41"></script>
+<script src="/static/engineering_export.js?v=5"></script>
+<script src="/static/uniform_comparison.js?v=4"></script>
+<script src="/static/recipe_studies.js?v=2"></script>
+<script src="/static/app.js?v=43"></script>
+<script src="/static/tutorial_detail.js?v=8"></script>
+<script src="/static/tutorial_rx.js?v=5"></script>
+<script src="/static/tutorial.js?v=19"></script>
+</body>
+</html>

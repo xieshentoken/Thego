@@ -1,0 +1,33 @@
+02:47:45 INFO    Case 'demo_heatsink_3d' | backend python | 15573 cells, 15498 design cells | exterior model 'correlation' (frozen)
+02:47:45 INFO    Stage 0 | k_d_eff = 1323.5 W/mK (d_crit = 10.29 um < d = 100.00 um)  OK
+02:47:45 INFO    Stage 0 | kappa(v_max=0.60) = 823.7 W/mK  ->  conductivity ratio k~ = 2.06 (low ratio: Zhang & Liu predict a compact core above the hotspot, no dendrites)
+02:47:49 INFO    Stage 0 | pure Cu      : T_KS = 377.992 K, T_max = 377.991 K
+02:47:49 INFO    Stage 0 | full v_max   : T_KS = 372.350 K, T_max = 372.348 K  (best achievable bound)
+02:47:49 INFO    Stage 0 | Problem 1 limit K_j = 375.169 K on the peak junction temperature T_max
+02:47:50 INFO    it   0 cont   bp=  0.0 | T_max 372.348  T_KS 372.350  V_dia  6120.000 mm3 (1.000) | f 1.00000 g -0.4996 | dx 0.0000 grey 0.000
+02:47:52 INFO    it   1 cont   bp=  0.0 | T_max 373.123  T_KS 373.126  V_dia  4919.265 mm3 (0.804) | f 0.80380 g -0.3622 | dx 0.2000 grey 0.631
+02:47:54 INFO    it   2 cont   bp=  0.0 | T_max 374.016  T_KS 374.018  V_dia  3718.531 mm3 (0.608) | f 0.60760 g -0.2040 | dx 0.2000 grey 0.953
+02:47:56 INFO    it   3 cont   bp=  0.0 | T_max 374.787  T_KS 374.789  V_dia  2508.128 mm3 (0.410) | f 0.40982 g -0.0675 | dx 0.2000 grey 0.967
+02:47:58 INFO    it   4 cont   bp=  0.0 | T_max 374.899  T_KS 374.901  V_dia  1362.824 mm3 (0.223) | f 0.22268 g -0.0476 | dx 0.2000 grey 0.680
+02:47:59 INFO    it   5 cont   bp=  0.0 | T_max 374.937  T_KS 374.940  V_dia   258.320 mm3 (0.042) | f 0.04221 g -0.0407 | dx 0.2000 grey 0.111
+02:48:01 INFO    it   6 cont   bp=  0.0 | T_max 375.121  T_KS 375.123  V_dia   149.560 mm3 (0.024) | f 0.02444 g -0.0082 | dx 0.1403 grey 0.055
+02:48:03 INFO    it   7 cont   bp=  0.0 | T_max 375.155  T_KS 375.157  V_dia   136.135 mm3 (0.022) | f 0.02224 g -0.0022 | dx 0.0545 grey 0.049
+02:48:05 INFO    it   8 cont   bp=  0.0 | T_max 375.159  T_KS 375.161  V_dia   131.272 mm3 (0.021) | f 0.02145 g -0.0015 | dx 0.0373 grey 0.046
+02:48:07 INFO    it   9 cont   bp=  0.0 | T_max 375.161  T_KS 375.163  V_dia   127.387 mm3 (0.021) | f 0.02081 g -0.0011 | dx 0.0274 grey 0.044
+02:48:09 INFO    it  10 cont   bp=  0.0 | T_max 375.163  T_KS 375.165  V_dia   124.582 mm3 (0.020) | f 0.02036 g -0.0007 | dx 0.0202 grey 0.042
+02:48:10 INFO    it  11 cont   bp=  0.0 | T_max 375.165  T_KS 375.167  V_dia   122.747 mm3 (0.020) | f 0.02006 g -0.0004 | dx 0.0158 grey 0.041
+02:48:11 INFO    it  12 cont   bp=  0.0 | T_max 375.166  T_KS 375.168  V_dia   121.668 mm3 (0.020) | f 0.01988 g -0.0002 | dx 0.0116 grey 0.040
+02:48:13 INFO    it  13 cont   bp=  0.0 | T_max 375.166  T_KS 375.168  V_dia   120.923 mm3 (0.020) | f 0.01976 g -0.0002 | dx 0.0112 grey 0.040
+02:48:14 INFO    it  14 cont   bp=  0.0 | T_max 375.166  T_KS 375.168  V_dia   120.264 mm3 (0.020) | f 0.01965 g -0.0002 | dx 0.0090 grey 0.039
+02:48:15 INFO    it  15 cont   bp=  0.0 | T_max 375.166  T_KS 375.168  V_dia   119.665 mm3 (0.020) | f 0.01955 g -0.0002 | dx 0.0104 grey 0.039
+02:48:17 INFO    it  16 cont   bp=  0.0 | T_max 375.166  T_KS 375.168  V_dia   119.112 mm3 (0.019) | f 0.01946 g -0.0002 | dx 0.0106 grey 0.038
+02:48:18 INFO    it  17 cont   bp=  0.0 | T_max 375.166  T_KS 375.169  V_dia   118.708 mm3 (0.019) | f 0.01940 g -0.0001 | dx 0.0091 grey 0.038
+02:48:19 INFO    it  18 cont   bp=  0.0 | T_max 375.167  T_KS 375.169  V_dia   118.430 mm3 (0.019) | f 0.01935 g -0.0001 | dx 0.0086 grey 0.038
+02:48:21 INFO    it  19 cont   bp=  0.0 | T_max 375.167  T_KS 375.169  V_dia   118.233 mm3 (0.019) | f 0.01932 g -0.0001 | dx 0.0075 grey 0.038
+02:48:22 INFO    it  20 cont   bp=  0.0 | T_max 375.167  T_KS 375.169  V_dia   118.109 mm3 (0.019) | f 0.01930 g -0.0000 | dx 0.0073 grey 0.038
+02:48:23 INFO    it  21 cont   bp=  0.0 | T_max 375.167  T_KS 375.169  V_dia   118.033 mm3 (0.019) | f 0.01929 g -0.0000 | dx 0.0053 grey 0.038
+02:48:25 INFO    it  22 cont   bp=  0.0 | T_max 375.167  T_KS 375.169  V_dia   117.979 mm3 (0.019) | f 0.01928 g -0.0000 | dx 0.0042 grey 0.038
+02:48:26 INFO    it  23 cont   bp=  0.0 | T_max 375.167  T_KS 375.169  V_dia   117.931 mm3 (0.019) | f 0.01927 g -0.0000 | dx 0.0041 grey 0.038
+02:48:26 INFO    Problem 1 converged after 23 iterations
+02:48:27 INFO    Stage 2 | final (verified) T_KS = 375.169 K, T_max = 375.167 K, V_dia = 117.931 mm3, diamond 0.414 g
+02:48:27 INFO    Done in 43.2 s. Results in cases/demo_heatsink_3d/results/problem1
