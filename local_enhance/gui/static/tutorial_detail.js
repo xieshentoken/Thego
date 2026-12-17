@@ -25,7 +25,7 @@ const ThegoGuide = (() => {
   const chapter = (id, title, mins, lead, action, drawing, caption, content) => ({
     id: "detail-" + id, title, mins,
     html: () => `<p class="lead">${lead}</p>
-      ${id === "project" ? '<div class="acts"><button class="act" data-lesson="detail-rx">Explore the N001-RX case study →</button></div>' : ""}
+      ${id === "project" ? '<div class="acts"><button class="act" data-lesson="detail-rx">Explore the forced-air worked example →</button></div>' : ""}
       <p class="tg-action">${action}</p>
       <figure class="tg-figure"><div><svg viewBox="0 0 560 148" role="img" aria-label="${caption}">${drawing}</svg></div>
       <figcaption>${caption}</figcaption></figure>${content}`,
@@ -43,7 +43,7 @@ const ThegoGuide = (() => {
       "A case can have several runs. Match the heat sources, monitored regions and cooling conditions before comparing them.",
       section("Read the thermal resistance", math(`R<sub>θ</sub> = ${frac("T<sub>max</sub> − T<sub>amb</sub>", "P<sub>total</sub>")}`),
         "At steady state, divide the rise in peak junction temperature above ambient by total power. The result is the effective thermal resistance in K/W for this operating point. If air cooling accounts for most of the rise, improving conduction through the lid alone may have little effect.") +
-      worked("Two chips dissipate 3 W each. With 25 °C ambient and a 65 °C copper peak, the rise is 40 K and R<sub>θ</sub> = 40 / 6 ≈ 6.67 K/W. Chapters 1–15 use illustrative values. The N001-RX case study uses saved results.") +
+      worked("Two chips dissipate 3 W each. With 25 °C ambient and a 65 °C copper peak, the rise is 40 K and R<sub>θ</sub> = 40 / 6 ≈ 6.67 K/W. The guide and its forced-air worked example use illustrative values.") +
       "<p>A project groups related cases. A case defines geometry and operating conditions. Each run records its own inputs and outputs. Thego uses diamond volume as a proxy for material cost. Cutting, joining and manufacturing yield also affect the final price.</p>"),
 
     chapter("power", "Sources and interfaces", 3,
@@ -173,8 +173,8 @@ const ThegoGuide = (() => {
       `<g id="learn-rise">${riseDiagram(reduction)}</g>` + label(480, 25, "65 °C", ink, "start") +
       label(88, 54, "25 °C") +
       label(20, 101, "Budget", ink, "start") + box(88, 86, 380, 20, ink, .06) +
-      box(88, 86, 152, 20, blue, .42) + label(480, 101, "232 mm³", ink, "start") +
-      label(88, 132, "0") + label(240, 132, "40% · 92.8 mm³"),
+      box(88, 86, 152, 20, blue, .42) + label(480, 101, "250 mm³", ink, "start") +
+      label(88, 132, "0") + label(240, 132, "40% · 100 mm³"),
       "Orange shows the permitted temperature rise. Blue shows the fixed diamond budget. Move the slider below to change the target.",
       `<div class="tg-demo"><label for="learn-reduction">Reduce temperature rise</label><output for="learn-reduction" id="learn-target">${riseExample(reduction).text}</output>
         <input type="range" id="learn-reduction" min="0" max="20" value="${reduction}" step="1" aria-describedby="learn-demo-note">
@@ -184,7 +184,7 @@ const ThegoGuide = (() => {
         "r is the percentage reduction in rise above ambient. The relative setting in a regular case uses a different interpolation, K<sub>j</sub> = T<sub>best uniform</sub> + a (T<sub>lowest loading</sub> − T<sub>best uniform</sub>), where 0 ≤ a ≤ 1.") +
       section("Problem 2 · Stay within budget", math("min T<sub>KS</sub> subject to V<sub>dia</sub> ≤ B = (b / 100) V<sub>parts</sub>"),
         "Convert b percent of the design parts to mm³. Check that the eligible region, local limits and grades can attain the intended loading. A minimum applied only to filled cells still allows copper elsewhere. An 80% local cap can coexist with a 40% total budget.") +
-      worked("A 232 mm³ lid has a 92.8 mm³ budget at 40%. If the entire lid is eligible, filling half at 80% and leaving half as copper uses as much diamond as a uniform 40% lid. Heat flows differently in the two layouts.") +
+      worked("A 250 mm³ lid has a 100 mm³ budget at 40%. If the entire lid is eligible, filling half at 80% and leaving half as copper uses as much diamond as a uniform 40% lid. Heat flows differently in the two layouts.") +
       section("Stage 0 · Screen the inputs", math("ΔT<sub>margin</sub> = K<sub>j</sub> − T<sub>best uniform</sub>"),
         "Evaluate copper, the lowest permitted loading and uniform candidates. If the minimum already meets the target, the solver can return it. If even the best uniform candidate is too hot, Problem 1 can stop here. Record the shortfall, keep the original target and assess Problem 2 against its own budget. This screen cannot rule out every non-uniform layout.")),
 
@@ -277,14 +277,14 @@ const ThegoGuide = (() => {
       "Regions are connected across shared faces. When editing an island, decide whether to hold the mass constant or measure a saving.",
       section("Read the bill of materials", math("m<sub>dia</sub> = Σ ρ<sub>d,i</sub> (1 − φᵢ) Vᵢ fᵢ"),
         "The volume constraint uses Σ Vᵢ fᵢ. The BOM calculates mass from density ρ and porosity φ. With kg/m³ and m³ the result is in kg. With porosity, holding mass constant can give a different layout from holding nominal diamond volume constant.") +
-      worked("Ignoring pores, a diamond density of 3.51 mg/mm³ gives 92.8 × 3.51 = 325.728 mg, about 0.326 g. Joining costs still matter.") +
+      worked("Ignoring pores, a diamond density of 3.51 mg/mm³ gives 100 × 3.51 = 351 mg, or 0.351 g. Joining costs still matter.") +
       section("Assess a local edit", math("ΔT<sub>edit</sub> = T<sub>edited</sub> − T<sub>original</sub>"),
         "For supported steady Python STEP voxel runs, select a region under <b>Island impact</b> and click <b>Evaluate peak temperature</b>. A positive change means a hotter peak. Check mass and headroom before using <b>Export original design</b> or <b>Export evaluated change</b>.") +
       "<p><b>Release record.</b> List the case, mesh, power, boundaries, monitored regions, solver stage and constraint. Identify any frozen-wall prediction. Use an independent coupled verification to assess changes in flow, then check energy balance and mesh sensitivity.</p>"),
     chapter("analyzer-flow", "OpenFOAM differences", 4,
-      "Check whether a cooler peak also means every part of the lid is cooler. This example uses the archived N001-RX three-grade verification.",
-      "Open <b>Analyze ↗</b> next to <b>Thermal stress</b>, or open a saved result from <b>Runs</b>. For study <b>7e5f2712d6f8</b>, choose <b>A</b> as the copper baseline at step 177. Click <b>Compare</b> and choose <b>B</b> as the coupled Problem 2 verification at step 137. Use <b>Check match</b> for the active quantity and selection. <b>Suggested</b> identifies comparable designs in this study. Only <b>Can subtract</b> confirms matching samples. <b>Linked analysis</b> identifies the thermal transfer between solvers. Confirm both 6 W forced-air and radiation audits in <b>Source &amp; checks</b>.",
-      node(16, 18, 156, "A · Copper 177") + node(16, 94, 156, "B · Design 137", warm) +
+      "Check whether a cooler peak also means every part of the lid is cooler. This example uses a fictional three-grade verification.",
+      "Open <b>Analyze ↗</b> next to <b>Thermal stress</b>, or open a saved result from <b>Runs</b>. Choose <b>A</b> as the accepted copper baseline. Click <b>Compare</b> and choose <b>B</b> as its coupled Problem 2 verification. Use <b>Check match</b> for the active quantity and selection. <b>Suggested</b> identifies comparable designs in this study. Only <b>Can subtract</b> confirms matching samples. <b>Linked analysis</b> identifies the thermal transfer between solvers. Confirm both forced-air and radiation audits in <b>Source &amp; checks</b>.",
+      node(16, 18, 156, "A · Copper") + node(16, 94, 156, "B · Design", warm) +
       path("M172 36 H202 V74 H225 M172 112 H202 V74", line) +
       node(225, 56, 130, "Match cells") + arrow(360, 74, 389) + node(395, 56, 146, "B − A", warm) +
       label(467, 31, "Same positions") + label(467, 124, "Temperature · K"),
@@ -292,25 +292,25 @@ const ThegoGuide = (() => {
       section("Keep the same colour scale", math("T<sub>low</sub> = min Tᵢ", "T<sub>high</sub> = max Tᵢ"),
         "Use <b>All</b> to assemble the solid regions. Clear the heat sink checkbox and then the lid checkbox to expose the chips. The camera stays in place. <b>Global</b> uses all available regions with that quantity in the current scope, including hidden parts. Wait for the range to finish loading. <b>Visible</b> rescales to the checked regions. A and B share the same scale. The difference uses a separate symmetric scale.") +
       section("Inspect individual boundary faces", math("ΔT = T<sub>B</sub> − T<sub>A</sub>"),
-        "Choose <b>Boundary patches</b> in a single result. On the N001-RX copper baseline, <b>All</b> fits 39 temperature patches or six velocity patches in one view. Incompatible patches are disabled. Hide the outer walls to reveal the interior. Double-click a patch to isolate its side of a shared surface before probing. <b>Restore</b> returns to the previous view. Use the two- or four-pane layout to page through patches separately.") +
+        "Choose <b>Boundary patches</b> in a single result. <b>All</b> fits the available patches for the current field in one view. Incompatible patches are disabled. Hide the outer walls to reveal the interior. Double-click a patch to isolate its side of a shared surface before probing. <b>Restore</b> returns to the previous view. Use the two- or four-pane layout to page through patches separately.") +
       section("Find the original chip peaks", math("ΔTᵢ = T<sub>B,i</sub> − T<sub>A,i</sub>",
         "ΔT<sub>peak</sub> = max(T<sub>B</sub>) − max(T<sub>A</sub>)"),
-        "Choose <b>Solid regions</b> and temperature. Inspect EIC_A and EIC_B in turn. Take the hotter native chip maximum for each design, then subtract. <b>Difference</b> adds the local B − A field when <b>Compatibility</b> confirms the correspondence. A geometry-only match permits side-by-side inspection. Missing data or ambiguous ownership prevents subtraction.") +
-      worked("The archived copper peak is 357.31869 K and the coupled design peak is 356.97497 K. The decrease is 0.34372 K. Under <b>Projected nodes</b>, choose RX_Lid_Cu. Its peak fell 0.37077 K, yet the largest local increase was +0.28590 K. The hottest node can move. Keep projected nodal values separate from native cell values.") +
+        "Choose <b>Solid regions</b> and temperature. Inspect both heat-generating chips in turn. Take the hotter native chip maximum for each design, then subtract. <b>Difference</b> adds the local B − A field when <b>Compatibility</b> confirms the correspondence. A geometry-only match permits side-by-side inspection. Missing data or ambiguous ownership prevents subtraction.") +
+      worked("The example copper peak is 358.15 K and the coupled design peak is 357.88 K. The decrease is 0.27 K. Under <b>Projected nodes</b>, choose the lid. Its example peak falls 0.30 K, while the largest local increase is +0.20 K. The hottest node can move. Keep projected nodal values separate from native cell values.") +
       section("Follow a local change", math("Δs = ‖v<sub>B</sub>‖ − ‖v<sub>A</sub>‖", "Δv = v<sub>B</sub> − v<sub>A</sub>"),
-        "Select <b>Fluid regions</b>, Air_Duct and the velocity vector. In <b>Slice</b>, choose XZ, enter Y = 0 mm and click <b>Apply</b>. The reference section has 915 samples. Use <b>Centre</b> for the midpoint of the selected bounds, or <b>Pick</b> to place a plane through a sample. The same plane is used in both designs. Use <b>Probe</b> on the plot or enter reference coordinates for <b>Nearest sample</b>. The colour shows speed change. Arrow length shows the projected vector change. A saved speed alone cannot recover a direction.") +
+        "Select <b>Fluid regions</b>, the duct and the velocity vector. In <b>Slice</b>, choose XZ, enter a Y coordinate and click <b>Apply</b>. Use <b>Centre</b> for the midpoint of the selected bounds, or <b>Pick</b> to place a plane through a sample. The same plane is used in both designs. Use <b>Probe</b> on the plot or enter reference coordinates for <b>Nearest sample</b>. The colour shows speed change. Arrow length shows the projected vector change. A saved speed alone cannot recover a direction.") +
       section("Read vectors on a slice", math("n · x = d", "vₙ = v · n", "v∥ = v − vₙ n"),
         "The unit normal n defines a signed distance d from the origin in mm. XY uses Z, XZ uses Y and YZ uses X. Dragging shows a position guide. Release to sample the volume. The cut count can be smaller than the checked set. <b>2D</b> faces the plane, <b>3D</b> lets you rotate and <b>+ Model</b> adds a reference excluded from probes and statistics. The colour shows speed. In-plane arrows show v∥. With <b>Normal</b>, ⊙ points towards you and ⊗ away from you. <b>Flip</b> changes the viewing side. Check the components in the probe. A scalar speed cannot supply vectors.") +
       section("Trace conductive heat flow", math("q = −k ∇T"),
         "Choose <b>Temperature → Heat flux arrows</b>. The full arrow points along the projected heat flow and its length scales linearly with the 3D magnitude. In a slice, select the in-plane component, normal symbols or full vector. A and B share a scale across selected parts. B − A shows ΔT in K and Δq in W/m². <b>Probe</b> reads the model coordinates and components. Native cells use a least-squares gradient with saved boundary conditions and local conductivity. Fluids show molecular conduction only. Projected nodes and linked structural temperatures use volume-weighted gradients within each body. Mapping can distort local peaks. Use native cells for local analysis and wetted-wall powers for the energy balance. Without matching thermal data the overlay is unavailable.") +
       section("Check pressure and heat balance", math("p̄ = Σ Aᵢ pᵢ / Σ Aᵢ", "Δp<sub>duct</sub> = p̄<sub>in</sub> − p̄<sub>out</sub>", "Q = Σ Aᵢ qᵢ"),
         "Use static p in Pa with a common reference. Reduced p_rgh uses a different definition. Select the inlet and outlet in <b>Source &amp; checks</b> when multiple saved port means exist. For <b>Wetted walls</b>, positive heat flux leaves the solid. With area in m² and flux in W/m², the integral is in W. Frozen h uses its saved reference temperature. A missing radiation field leaves its contribution unknown. Keep the wall balance separate from enthalpy leaving the duct.") +
-      "<p>The archived B result transfers about 5.80779 W by convection and 0.19221 W by radiation. A historical snapshot may only support temperatures or summary values. If conditions differ, treat the comparison as exploratory. A new five-grade design needs its own coupled verification.</p>" +
+      "<p>For an illustrative 4 W heat balance, B transfers 3.8 W by convection and 0.2 W by radiation. A saved snapshot may only support temperatures or summary values. If conditions differ, treat the comparison as exploratory. A new five-grade design needs its own coupled verification.</p>" +
       '<div class="acts"><button class="act" data-lesson="detail-analyzer-stress">Next · CalculiX interfaces</button></div>'),
 
     chapter("analyzer-stress", "CalculiX interfaces", 4,
       "Compare the bonded TIM1 interfaces of two designs using their saved CalculiX results.",
-      "For N001-RX, open <b>Analyze ↗</b> and choose the copper structural analysis driven by baseline 177 for <b>A</b>. Click <b>Compare</b> and select the analysis associated with Problem 2 verification 137 for <b>B</b>. Check the parent stage, load step, material assumptions and restraints. If only one structural result exists, use <b>Single</b>. A thermal field alone cannot supply stresses.",
+      "Open <b>Analyze ↗</b> and choose the structural analysis driven by the copper baseline for <b>A</b>. Click <b>Compare</b> and select the analysis associated with the coupled Problem 2 verification for <b>B</b>. Check the parent stage, load step, material assumptions and restraints. If only one structural result exists, use <b>Single</b>. A thermal field alone cannot supply stresses.",
       box(22, 20, 188, 49, blue) + box(22, 71, 188, 54, warm) +
       label(116, 47, "Copper lid") + label(116, 102, "TIM1") + point(183, 70, ink) +
       path("M183 70 V12 m-5 6 5 -6 5 6", blue) + label(199, 16, "n", blue) +
@@ -320,15 +320,15 @@ const ThegoGuide = (() => {
       path("M403 121 H303 m6 -5 -6 5 6 5", ink) + label(420, 126, "−20 MPa", ink, "start"),
       "Left, the observation side sets the outward normal. Right, opposite shear vectors have identical magnitudes but a nonzero vector difference.",
       section("Cut through TIM1", math("t = σ n", "σₙ = n · t", "τ = t − σₙ n"),
-        "In <b>Bodies</b>, isolate TIM1_A in verification 137. Choose <b>Slice → XY</b> and apply Z = 2.24 mm. <b>Slice normal</b> colours the normal stress and draws the shear vector. <b>Slice shear</b> shows the shear magnitude. <b>Slice traction</b> includes the normal component. These quantities use the element stress tensor on the chosen plane. They cannot establish contact pressure or failure. Nodal displacements use linear interpolation of components before taking the magnitude. <b>Off</b> returns to the volume.") +
+        "In <b>Bodies</b>, isolate a TIM1 body. Choose <b>Slice → XY</b> and enter a Z coordinate through the layer. <b>Slice normal</b> colours the normal stress and draws the shear vector. <b>Slice shear</b> shows the shear magnitude. <b>Slice traction</b> includes the normal component. These quantities use the element stress tensor on the chosen plane. They cannot establish contact pressure or failure. Nodal displacements use linear interpolation of components before taking the magnitude. <b>Off</b> returns to the volume.") +
       section("Set the observation side", math("Fᵢ = Σₑ Vₑ σₑ ∇Nᵢ", "Aᵢ = Σ△ A△ / 3", "tᵢ = Fᵢ / Aᵢ", "σₙ = tᵢ · n", "τᵢ = tᵢ − σₙ n"),
-        "Select <b>Interfaces → Combined</b>. Check the four TIM1_A and TIM1_B pairs with RX_Lid_Cu and their EICs. Use <b>Grid</b> in Single mode to see four plots. Check <b>Observation side</b> for each pair. Here n points from TIM1 towards the neighbour. Tetrahedral stresses and shape gradients give nodal forces. Each incident triangle contributes one third of its area. N/mm² gives MPa. Changing sides reverses both traction and n, preserving the normal scalar.") +
-      worked("Use the archived demonstration result beginning 843e3b8e. At TIM1_A / RX_Lid_Cu, the TIM1-side mean normal stress was +4.95 MPa. Select <b>Shear</b> to see an area-weighted P95 of about 16.73 MPa. The four historical interfaces each cover 18.36 mm². Use the inspector to check force residuals and coverage.") +
+        "Select <b>Interfaces → Combined</b>. Check each TIM1 layer where it meets the lid and a chip. Use <b>Grid</b> in Single mode to see the plots side by side. Check <b>Observation side</b> for each pair. Here n points from TIM1 towards the neighbour. Tetrahedral stresses and shape gradients give nodal forces. Each incident triangle contributes one third of its area. N/mm² gives MPa. Changing sides reverses both traction and n, preserving the normal scalar.") +
+      worked("At the illustrative TIM1-to-lid interface, the TIM1-side mean normal stress is +4 MPa. Select <b>Shear</b> to see an illustrative area-weighted P95 of 15 MPa. The example face covers 20 mm². Use the inspector to check force residuals and coverage.") +
       section("Read the arrows", math("Δ‖τ‖ = ‖τ<sub>B</sub>‖ − ‖τ<sub>A</sub>‖", "Δτ = τ<sub>B</sub> − τ<sub>A</sub>", "F<sub>shear</sub> = ‖Σᵢ Aᵢ τᵢ‖"),
         "In <b>Combined</b>, blue indicates compression and warm colours indicate tension. Arrows show shear. <b>Shear</b> colours by magnitude. <b>Traction 3D</b> includes the normal component. In <b>Difference</b>, a reversal from +10 to −10 MPa gives zero magnitude change and −20 MPa along that axis. Rotate the model to reveal out-of-plane components. Changing arrow density or scale leaves the full statistics unchanged.") +
       section("Inspect and share", math("x̄ = Σᵢ wᵢ xᵢ / Σᵢ wᵢ"),
         "Click an extremum in <b>Inspector</b> to probe the original sample. Weights represent volume, face area or nodal shares. P95 is the first sorted value reaching 95% of total weight. Deformation affects display only. <b>Export</b> provides an image, the inspected region’s CSV package, the view manifest or a source package. In the source picker use <b>Import result → Open read-only</b> to attach a checked package. Reopen the same local view with its tab URL while both sources remain available.") +
-      "<p>The historical demo uses a 20 °C stress-free reference, bonded interfaces and 3-2-1 restraints. A grease layer can behave differently. Check thin meshes and edge concentrations. The recovered stresses cannot establish contact pressure or failure. Ambiguous normals, shared junctions or unresolved support forces can prevent recovery. Use the exact parent’s mapped temperature for a transfer check across solvers.</p>"),
+      "<p>The example assumes a 20 °C stress-free reference, bonded interfaces and 3-2-1 restraints. A grease layer can behave differently. Check thin meshes and edge concentrations. The recovered stresses cannot establish contact pressure or failure. Ambiguous normals, shared junctions or unresolved support forces can prevent recovery. Use the exact parent’s mapped temperature for a transfer check across solvers.</p>"),
 
   ];
 

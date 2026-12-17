@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import stat
@@ -19,7 +20,7 @@ PIN = Path(".command-state/data-root.json")
 MARKER = ".thego-data.json"
 LEGACY = ("projects", "cases", ".case-trash", ".run-trash", ".colab-state",
           ".plugin-state", "plugin/data", "results")
-MANAGED = LEGACY + ("assets", "archive", "storage-settings.json")
+MANAGED = LEGACY + ("assets", "archive", "workspace", "storage-settings.json")
 
 
 def data_root(app=APP):
@@ -53,18 +54,36 @@ def file_hash(path):
         return hashlib.file_digest(fp, "sha256").hexdigest()
 
 
-def inventory(root):
+def inventory(root, *, measure=False, advance=None):
     """Include hidden records, empty directories and links. Never follow aliases."""
     def visit(p):
         name = p.relative_to(root).as_posix()
         meta = p.lstat()
         if stat.S_ISLNK(meta.st_mode):
             link = os.readlink(p)
-            if os.path.isabs(link) or not p.resolve(strict=True).is_relative_to(root):
-                raise ValueError(f"External or broken link: {name}")
+            if os.path.isabs(link):
+                raise ValueError(f"Absolute link: {name}")
+            try:
+                target = p.resolve(strict=True)
+            except FileNotFoundError:
+                # OpenFOAM may retire the shared time folder while retaining
+                # processor diagnostics. Preserve the link text, never its referent.
+                step = p.parent.name
+                base = p.parents[2]
+                if (p.name != "uniform" or not re.fullmatch(r"processor[0-9]+", p.parents[1].name)
+                        or not re.fullmatch(r"[0-9]+(?:[.][0-9]+)?(?:[eE][+-]?[0-9]+)?", step)
+                        or link != f"../../{step}/uniform" or not base.is_relative_to(root)
+                        or p.resolve() != base / step / "uniform"):
+                    raise ValueError(f"Broken link: {name}") from None
+                yield name, "missing-uniform:" + link
+                return
+            if not target.is_relative_to(root):
+                raise ValueError(f"External link: {name}")
             yield name, "link:" + link
         elif stat.S_ISREG(meta.st_mode):
-            yield name, file_hash(p)
+            yield name, meta.st_size if measure else file_hash(p)
+            if advance:
+                advance(meta.st_size)
         elif stat.S_ISDIR(meta.st_mode):
             yield name, "dir"
             for child in sorted(p.iterdir()):
@@ -87,7 +106,7 @@ def check(root):
             "runs": len(list_runs(root))}
 
 
-def migrate(source, target):
+def migrate(source, target, progress=None):
     source, target = source.resolve(strict=True), target.resolve()
     if target.resolve().is_relative_to(source) or source.is_relative_to(target.resolve()):
         raise ValueError("Choose a separate data directory outside the application.")
@@ -96,6 +115,16 @@ def migrate(source, target):
     original = check(source)
     target.mkdir(mode=0o700, parents=True, exist_ok=False)
     keys = MANAGED if (source / MARKER).is_file() else LEGACY
+    def tick(phase, amount=0):
+        if progress:
+            progress(phase, amount)
+
+    tick("copying")
+    def copy_file(src, dst):
+        result = shutil.copy2(src, dst)
+        tick("copying", os.stat(src).st_size)
+        return result
+
     for name in keys:
         p, q = source / name, target / name
         if not p.exists():
@@ -105,12 +134,18 @@ def migrate(source, target):
         q.parent.mkdir(mode=0o700, exist_ok=True)
         if sys.platform == "darwin" and source.stat().st_dev == target.stat().st_dev:
             subprocess.run(["/bin/cp", "-cRp", str(p), str(q)], check=True)
+            # A single clone operation can finish an entire project tree.
+            tick("copying", p.stat().st_size if p.is_file() else
+                 sum(os.lstat(os.path.join(base, f)).st_size for base, _, files in os.walk(q)
+                     for f in files if not os.path.islink(os.path.join(base, f))))
         elif p.is_dir():
-            shutil.copytree(p, q, symlinks=True)
+            shutil.copytree(p, q, symlinks=True, copy_function=copy_file)
         else:
-            shutil.copy2(p, q)
-    left = dict(inventory(source))
-    right = dict(inventory(target))
+            copy_file(p, q)
+    tick("hashing")
+    left = dict(inventory(source, advance=lambda n: tick("hashing", n)))
+    tick("verifying")
+    right = dict(inventory(target, advance=lambda n: tick("verifying", n)))
     if left != right or check(target) != original:
         raise RuntimeError("Copy did not match the original. Activation blocked.")
     for name in ("assets", "archive", "workspace", "cache"):

@@ -94,7 +94,7 @@ const AnalyzerPicker=(()=>{
     if(compared&&!missing&&!matched)return ["Side by side",reason||"No exact mapping."];
     return [compared?"Partial match":"Unavailable",reason||"No common samples for this selection."];
   }
-  function create({el,gallery,button,api,temporary,remove,choose,context,saved}){
+  function create({el,gallery,button,api,temporary,remove,choose,context,saved,studies}){
     let checks=new Map(),controller=new AbortController();
     function stop(){controller.abort();controller=new AbortController();checks.clear();gallery.stop();}
     function details(r){
@@ -241,6 +241,7 @@ const AnalyzerPicker=(()=>{
         AnalyzerSources.readableDate(r.date).replace(/:\d\d$/,"")];
       head.append(el("span","ra-project-name",r.project),name,el("span","caption",meta.filter(Boolean).join(" · ")));
       group.append(model,head);
+      if(r.studyKey)group.prepend(studies.menu(r));
       const rows=study.designs.flatMap(d=>d.items.flat());
       const solvers=[...new Set(rows.map(item=>item.solver))];
       const score=s=>s===ref?.solver?0:s==="OpenFOAM"?1:2;
@@ -288,7 +289,8 @@ const AnalyzerPicker=(()=>{
       const ref=choice==="b"?rows.find(r=>r.id===ids.a):null;
       const anchor=ref||rows.find(r=>r.id===ids[choice]);
       const query=ref?context():null;
-      const projectRows=gallery.projects(rows);
+      const mode=$("choose-status").value;
+      const projectRows=gallery.projects(rows,AnalyzerStudies.visible(rows,mode));
       const candidates=subset?projectRows.filter(r=>subset.has(r.id)):projectRows;
       const selected=filter(candidates,$("search").value,"",$("choose-solver").value);
       const studies=groups(selected,anchor,ref,ids);

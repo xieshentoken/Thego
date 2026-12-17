@@ -4,14 +4,14 @@
   dlg.id = "storage-dialog";
   dlg.className = "case-dialog";
   dlg.setAttribute("aria-labelledby", "st-title");
-  const tabs = ["Projects", "Files", "Settings"];
+  const tabs = ["Projects", "Files", "Unused", "Settings"];
   dlg.innerHTML = `
     <header>
       <div class="st-row"><h2 id="st-title">Storage</h2>
         <button class="icon-btn" id="st-close" aria-label="Close storage" autofocus>✕</button>
       </div>
       <nav role="tablist" aria-label="Storage sections">${tabs.map(name =>
-        `<button role="tab" id="st-tab-${name}" aria-controls="st-${name}">${name}</button>`).join("")}</nav>
+        `<button role="tab" id="st-tab-${name}" aria-controls="st-${name}">${name === "Unused" ? "Unused files" : name}</button>`).join("")}</nav>
     </header>
     <div class="st-body">
       <section id="st-Projects" role="tabpanel" aria-labelledby="st-tab-Projects">
@@ -27,19 +27,54 @@
         </div>
         <div id="st-list" role="region" aria-label="Project records"></div>
       </section>
+      <section id="st-Unused" role="tabpanel" aria-labelledby="st-tab-Unused" hidden>
+        <div class="st-row"><h3>Unused files</h3><button class="act sm" id="st-rescan">Refresh</button></div>
+        <p class="caption">Legacy trash and completed Colab caches without a case. To restore a deleted item, use Put Back in Finder, then refresh here.</p>
+        <div id="st-unused-list"></div>
+      </section>
       <section id="st-Settings" role="tabpanel" aria-labelledby="st-tab-Settings" hidden>
+        <h3>Data location</h3>
+        <p id="st-location"></p>
+        <label for="st-destination">New data folder</label>
+        <div class="st-row">
+          <input class="input" id="st-destination" placeholder="Absolute path to a new folder" spellcheck="false" autocomplete="off">
+          <button class="act" id="st-choose">Choose folder…</button>
+        </div>
+        <p class="caption" id="st-copy-info"></p>
+        <div class="st-row">
+          <button class="act" id="st-check">Check migration</button>
+          <button class="act primary" id="st-start" disabled>Restart &amp; migrate…</button>
+          <button class="act" id="st-cancel-copy" hidden>Cancel copy</button>
+        </div>
+        <div id="st-report" hidden>
+          <p id="st-summary" role="status"></p>
+          <progress id="st-progress" aria-label="Migration progress" hidden></progress>
+          <div id="st-review" hidden>
+            <p id="st-confirm-text"></p>
+            <div class="st-row">
+              <button class="act" id="st-back">Cancel</button>
+              <button class="act primary" id="st-confirm">Confirm restart &amp; migration</button>
+            </div>
+          </div>
+          <button id="st-reload" class="act" hidden>Reload workbench</button>
+        </div>
+        <details id="st-later"><summary>On next launch</summary>
+          <button class="act" id="st-copy" disabled>Schedule verified copy…</button>
+        </details>
+        <h3>Analyzer cache · All projects</h3>
+        <p class="caption" id="st-cache-size" role="status"></p>
+        <div class="st-row">
+          <label for="st-cache-limit">Limit (MiB)</label>
+          <input type="number" class="input" id="st-cache-limit" required min="0" max="16384" step="1">
+          <button class="act" id="st-cache-apply">Apply limit</button>
+          <button class="act" id="st-cache-clear">Clear cache</button>
+        </div>
+        <p class="caption">0 disables disk caching. Clearing derived data preserves projects and results.</p>
         <h3>Retention · All projects</h3>
         <label><input type="checkbox" id="st-auto"> Automatically prepare completed runs</label>
         <label><input type="checkbox" id="st-keep"> Keep full workspaces for future restarts</label>
         <p class="caption">Applies to future checkpoints. Retired restart files cannot be recovered here.</p>
         <button class="act primary" id="st-save">Save settings</button>
-        <h3>Data location</h3>
-        <p id="st-location"></p>
-        <label for="st-destination">New location on next launch</label>
-        <input class="input" id="st-destination" placeholder="Absolute path to a new private folder" spellcheck="false">
-        <p class="caption" id="st-copy-info"></p>
-        <div class="st-row"><button class="act" id="st-copy">Schedule verified copy…</button>
-          <button class="act" id="st-cancel-copy" hidden>Cancel copy</button></div>
       </section>
     </div>
     <footer class="st-row">
@@ -60,7 +95,7 @@
   async function api(route, opts) {
     const response = await fetch("/api/storage"+route, opts);
     const data = await response.json();
-    if (!response.ok) throw new Error(data.detail || "Operation failed.");
+    if (!response.ok) throw Object.assign(new Error(data.detail || "Operation failed."), {http:response.status});
     return data;
   }
 
@@ -78,6 +113,10 @@
     finally { body.inert = find("import").disabled = working = false; }
   }
 
+  function unused() {
+    run(() => TrashActions.inventory(find("unused-list"), run), "Checking unused files…");
+  }
+  find("rescan").onclick = unused;
   function show(name) {
     activeTab = name;
     for (const k of tabs) {
@@ -91,6 +130,7 @@
     body.scrollTop = 0;
     if (!working) status();
     if (name === "Files") renderFiles();
+    if (name === "Unused") unused();
   }
   tabs.forEach((name,i) => {
     const tab = find("tab-"+name);
@@ -137,6 +177,11 @@
       const button = element("button",label,"act sm");
       button.onclick = () => manage(info, index, action);
       actions.append(button);
+    }
+    if (!archived) {
+      const remove = element("button", "Delete project…", "act sm case-danger");
+      remove.onclick = () => TrashActions.review("project", info.id, () => window.location.reload());
+      actions.append(remove);
     }
     row.replaceChildren(name, state, element("span",size(info.bytes)), element("span",info.runs.length), more, actions);
   }
@@ -254,6 +299,24 @@
   function available(info) {
     find("free").textContent = size(info.available)+" available";
   }
+  async function analyzerCache(opts){
+    const info=await api("/analyzer/cache",opts);
+    find("cache-limit").value=info.limit;
+    find("cache-size").textContent=(info.bytes/1048576).toFixed(1)+" MiB used · "+(info.limit?info.limit+" MiB limit":"Disabled");
+  }
+  find("cache-apply").onclick=()=>{
+    const input=find("cache-limit");
+    if(!input.reportValidity())return;
+    const limit=input.valueAsNumber;
+    run(async()=>{
+      await analyzerCache({method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({limit})});
+      await updateFree();return "Analyzer cache limit saved.";
+    },"Updating cache…");
+  };
+  find("cache-clear").onclick=()=>run(async()=>{
+    await analyzerCache({method:"DELETE"});
+    await updateFree();return "Analyzer disk cache cleared.";
+  },"Clearing derived data…");
   async function updateFree() { available(await api("")); }
   async function populate(list, version) {
     for (const [i,item] of list.entries()) {
@@ -283,11 +346,9 @@
     const info = await api("");
     if (version !== generation || !dlg.open) return;
     available(info);
-    find("location").textContent = info.path;
-    find("destination").value = info.pending || "";
-    find("cancel-copy").hidden = !info.pending;
-    find("copy-info").textContent = info.pending ? "Copy scheduled for next launch." :
-      info.failed ? "Copy failed. The original location is active." : "The original stays in place.";
+    await move.reset(info);
+    await analyzerCache().catch(err=>{find("cache-size").textContent=err.message;});
+    if (version !== generation || !dlg.open) return;
     find("auto").checked = info.settings.automatic;
     find("keep").checked = info.settings.keep_workspace;
     find("Settings").inert = false;
@@ -317,12 +378,12 @@
       body:JSON.stringify({automatic:find("auto").checked,keep_workspace:find("keep").checked})});
     return "Settings saved.";
   });
+  const move = StorageMove.create({dlg,find,api,run,status,size,show});
   function schedule(path) {
     run(async()=>{
       await api("/location",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({path})});
-      find("cancel-copy").hidden=!path;
-      find("destination").value=path;
-      find("copy-info").textContent=path?"Copy scheduled. Wait for all jobs to finish before restarting Thego.":"Scheduled copy cancelled.";
+      await move.reset(await api(""));
+      return path ? "Scheduled for next launch." : "Scheduled copy cancelled.";
     });
   }
   find("copy").onclick=()=>{

@@ -142,7 +142,7 @@ test("SVG embeds the current depth buffer, statuses, direction, ranges and escap
   const a=data(),b=data(),delta={...data(),stats:{min:-3,max:2}};
   const pair={a,b,delta,region:{id:"body:Lid",label:"Lid & TIM1"},field:{id:"normal"},match:"Exact match",request:{}};
   const state={mode:"difference",a:{id:"aaaaa",project:"Demo",status:"Accepted",label:"<Lid>"},
-    b:{id:"bbbb",project:"N001-RX",status:"Demo"},plane:[0,0,1,0.25],field:"normal",pairs:[pair],issues:["No pressure reference."]};
+    b:{id:"bbbb",project:"example assembly",status:"Demo"},plane:[0,0,1,0.25],field:"normal",pairs:[pair],issues:["No pressure reference."]};
   sandbox.document={documentElement:{},getElementById:()=>({getBoundingClientRect:()=>({left:0,top:0,width:850,height:360})})};
   sandbox.getComputedStyle=()=>({backgroundColor:"white",getPropertyValue:()=>"#171717"});
   state.visible=V.prepare([pair],"difference",false).views.map((v,i)=>({
@@ -195,6 +195,7 @@ test("source picker keeps project entries and asks to relink an active imported 
   context.ResizeObserver=class {observe(){}};
   vm.runInContext(code("analyzer_previews.js"),context);
   vm.runInContext(code("analyzer_gallery.js"),context);
+  vm.runInContext(code("analyzer_studies.js"),context);
   vm.runInContext(code("analyzer_picker.js"),context);
   vm.runInContext(code("analyzer_sources.js"),context);
   const picker=vm.runInContext("AnalyzerSources",context).picker(()=>assert.fail("No auto-selection"),
@@ -218,8 +219,8 @@ test("source picker keeps project entries and asks to relink an active imported 
 });
 test("analyzer assets are served as a consistent version",()=>{
   const assets=Array.from(code("analyzer.html").matchAll(/"\/static\/(analyzer[^"]+)"/g),m=>m[1]);
-  assert.equal(assets.length,17);
-  assert.ok(assets.every(path=>path.endsWith("?v=14")));
+  assert.equal(assets.length,24);
+  assert.ok(assets.every(path=>path.endsWith("?v=20")));
 });
 
 test("small velocity changes keep a separate linear arrow scale across every selected region",()=>{

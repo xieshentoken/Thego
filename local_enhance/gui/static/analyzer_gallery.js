@@ -27,27 +27,28 @@ const AnalyzerGallery=(()=>{
       const selected=bar.querySelector("[aria-pressed=true]");
       if(selected)selected.scrollIntoView({inline:"nearest",block:"nearest"});
     }
-    function projects(rows){
+    function projects(rows,visible=rows){
       const counts=new Map(),names=new Map();
       for(const row of rows){
         const key=project(row);
-        counts.set(key,(counts.get(key)||0)+1);
+        counts.set(key,0);
         names.set(key,row.imported?"Imported":row.project||"Local");
       }
+      for(const r of visible)counts.set(project(r),counts.get(project(r))+1);
       if(!counts.has(current))current="";
       const entries=[["","All"],...[...names].sort((a,b)=>a[1].localeCompare(b[1]))];
       bar.replaceChildren(...entries.map(([id,name])=>{
         const b=el("button","",name);
         b.type="button";b.title=name;
         b.setAttribute("aria-pressed",String(id===current));
-        b.append(el("span","",counts.get(id)??rows.length));
-        b.setAttribute("aria-label",name+" · "+(counts.get(id)??rows.length)+" results");
+        b.append(el("span","",counts.get(id)??visible.length));
+        b.setAttribute("aria-label",name+" · "+(counts.get(id)??visible.length)+" results");
         b.onclick=()=>select(id);
         return b;
       }));
       options(more,[["@more","More",true],...entries],"@more");
       more.value="@more";more.title="All project filters";
-      return current?rows.filter(r=>project(r)===current):rows;
+      return current?visible.filter(r=>project(r)===current):visible;
     }
     function sync(){
       const cards=root.children;

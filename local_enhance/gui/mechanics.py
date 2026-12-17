@@ -23,10 +23,14 @@ from .cad_cases import case_folder
 from optimizer.cht.binding import digest
 from optimizer.cht.shared_mesh import require
 from optimizer.cht.solver import Cancelled
-from optimizer.mechanics import model, solver, study
+from optimizer.mechanics import deck, model, solver, study
 from optimizer.mechanics.design import Search
 
 from . import thermal_sources as thermal
+from . import mechanics_checkpoint
+from .mechanics_materials import material_context, matched_revisions
+from optimizer.mechanics.review import examine, engineering_check, select_fields
+from . import provenance
 from .cases import atomic_json, require_workbench_origin
 from .colab_transport import ConnectionLost
 from .mechanics_cloud import execute
@@ -40,7 +44,23 @@ class Parent(model.Input):
     source: thermal.ThermalSource = "final"
 
 
+class FieldSelection(model.Input):
+    material: model.Material
+    varying: list[Literal["E_GPa", "nu", "cte_ppm"]] = Field(max_length=3)
+    at_K: model.Positive
+    reference_K: model.Positive
+
+
+class MaterialReview(Parent):
+    reference_K: model.Positive
+    mesh: str
+    materials: dict[int, dict] = Field(max_length=2000)
+    frozen_cte: Literal["rebase", "keep"] = "rebase"
+    exact: bool = False
+
+
 class Submission(Parent):
+    review_stamp: str | None = Field(None, pattern="^[a-f0-9]{64}$", exclude_if=lambda v: v is None)
     settings: model.Settings
     search: Search = Field(default_factory=Search)
     execution: Literal["local", "colab"] = "local"
@@ -49,6 +69,12 @@ class Submission(Parent):
 
     @model_validator(mode="after")
     def supported(self):
+        if self.settings.linear_solver != "default":
+            require(self.execution == "local" and self.search.kind == "saved",
+                    "Use a saved thermal field and local CPU for Iterative Cholesky.")
+        pinned = self.settings.parent
+        require(pinned is None or (pinned.path, pinned.iteration, pinned.source) ==
+                (self.path, self.iteration, self.source), "Saved inputs belong to a different thermal parent.")
         if any(m.orthotropic or m.norton for m in self.settings.materials.values()):
             require(self.search.kind=="saved" and self.execution=="local",
                     "Advanced constitutive models are enabled for local saved-design analysis only.")
@@ -87,6 +113,11 @@ def record_files(folder):
             "solve.frd",
             "solve.sta",
             "solve.log",
+            "iterative/solve.inp",
+            "iterative/solve.log",
+            "iterative/solve.dat",
+            "iterative/solve.frd",
+            "iterative/solve.sta",
             "recheck/solve.dat",
             "recheck/solve.frd",
             "recheck/solve.sta",
@@ -215,10 +246,10 @@ class Manager:
         self.active = {}
         self.stops = {}
 
-    def busy(self, case):
+    def busy(self, case=None):
         with self.lock:
             return any(
-                job["case"] == case and job["status"] in ("running", "waiting") for job in self.active.values()
+                (case is None or job["case"] == case) and job["status"] in ("running", "waiting") for job in self.active.values()
             )
 
     def folder(self, case, uid):
@@ -228,6 +259,7 @@ class Manager:
         return data / uid
 
     def launch(self, body, uid=None):
+        engineering_check(body.settings)
         files = resolve_parent(self.root(), body)
         case = files.case.name
         project = ProjectStore(self.root()).owner(case)
@@ -278,8 +310,14 @@ class Manager:
             try:
                 progress("Checking source, mesh and thermal load")
                 config = body.model_dump(mode="json")
+                receipt = pending / "submission.json"
+                if not resume:
+                    atomic_json(receipt, provenance.freeze(body.source, case=files.case,
+                                settings=body.model_dump(mode="json", exclude={"session"}),
+                                inputs={"source": body.path, "iteration": body.iteration, "hashes": dict(files.hashes)},
+                                location="Colab" if body.execution == "colab" else "Local"))
                 atomic_json(pending / "request.json", config)
-                thermal_design = thermal.resolve(files, body.source)
+                thermal_design = mechanics_checkpoint.resolve(files, body)
                 initial = thermal_design.report
                 progress("Assembling C3D4 materials and restraints")
                 result = study.run(
@@ -324,6 +362,10 @@ class Manager:
                 record_tools(pending, "CalculiX", row["started"], version=result["engine"].get("version"),
                              location=body.execution, cores=body.cores)
                 atomic_json(pending / "analysis.json", result)
+                if receipt.is_file():
+                    provenance.publish(pending, json.loads(receipt.read_text()), "done",
+                                       solver="CalculiX " + str(result["engine"].get("version", "Unknown")),
+                                       metrics={"thermal_inputs": files.hashes, "comparison": comparison})
                 with CASE_LOCK:
                     require(
                         self.folder(case, uid) == target and ProjectStore(self.root()).owner(case) == project,
@@ -360,8 +402,10 @@ def router(manager, get_job):
     def records():
         return history(manager.root())
 
-    def cards_path():
+    def cards_path(extended=False):
         folder = manager.root() / "plugin" / "data" / "mechanics"
+        if extended:
+            folder = folder / "v2"
         if folder.resolve() != folder:
             raise HTTPException(409, "Unsafe mechanical library path.")
         return folder
@@ -369,7 +413,7 @@ def router(manager, get_job):
     @api.get("/cards")
     def cards():
         result = {}
-        for path in sorted(cards_path().glob("*.json")):
+        for path in sorted([*cards_path().glob("*.json"), *cards_path(True).glob("*.json")]):
             if path.is_symlink() or not re.fullmatch("[a-f0-9]{64}", path.stem):
                 continue
             try:
@@ -397,7 +441,7 @@ def router(manager, get_job):
         raw = material.model_dump(mode="json")
         key = fingerprint(raw)
         with CASE_LOCK:
-            folder = cards_path()
+            folder = cards_path(bool(material.quality or material.property_sources or material.revision or material.allowables or (material.orthotropic and material.orthotropic.cte2_ppm is not None)))
             folder.mkdir(parents=True, exist_ok=True)
             dest = folder / (key + ".json")
             if dest.is_symlink():
@@ -462,7 +506,8 @@ def router(manager, get_job):
                 f.track(f.study / "mother.npz" if f.mode == "baseline" else f.run / "cad_mesh.npz")
             )
             if f.mode == "baseline":
-                snapshot = f.read(f.study / "baseline/input-snapshot.json")["conditions"]
+                saved = f.read(f.study / "baseline/input-snapshot.json")
+                snapshot = saved["conditions"]
                 tags = f.read(f.study / "binding.json")["tags"]
                 parts = {
                     str(tag): {
@@ -474,6 +519,8 @@ def router(manager, get_job):
                     }
                     for name, tag in tags.items()
                 }
+                if saved.get("uniform"):
+                    parts = f.read(f.study / "config-snapshot.json")["cad"]["parts"]
             else:
                 parts = f.read(f.run / "config.json")["cad"]["parts"]
             try:
@@ -486,11 +533,55 @@ def router(manager, get_job):
         except (ValueError, OSError, KeyError, TypeError) as exc:
             raise HTTPException(422, str(exc)) from exc
 
+    @api.post("/select-properties")
+    def select_properties(body: FieldSelection, request: Request):
+        require_workbench_origin(request)
+        try:
+            return select_fields(body.material, body.varying, body.at_K, body.reference_K)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @api.post("/material-review")
+    def material_review(body: MaterialReview, request: Request):
+        require_workbench_origin(request)
+        try:
+            files = resolve_parent(manager.root(), body)
+            view = material_context(files, body, body.reference_K, body.mesh, body.frozen_cte)
+            view["matches"] = matched_revisions(cards_path(True), files, body.mesh, view["parts"], cards())
+            design = mechanics_checkpoint.resolve(files, body) if body.exact else None
+            view["extra"] = examine(view["parts"], body.materials, body.reference_K, design, body.mesh)
+            files.verify()
+            return view
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @api.post("/engineering-review")
+    def engineering_review(body: Submission, request: Request):
+        require_workbench_origin(request)
+        try:
+            require(body.settings.basis == "engineering", "Select Engineering inputs.")
+            engineering_check(body.settings)
+            files = resolve_parent(manager.root(), body)
+            design = mechanics_checkpoint.resolve(files, body)
+            if body.settings.linear_solver == "iterative_cholesky":
+                require(len(design.backend.mesh.points_mm) <= study.DIRECT_CHECK_NODES,
+                        "Large iterative studies are for sensitivity checks only.")
+            deck.preflight(design, body.settings)
+            files.verify()
+            return {"stamp": fingerprint(body.model_dump(mode="json", exclude={"review_stamp"})),
+                    "no_strength": [t for t, m in body.settings.materials.items() if not (m.strength_MPa or m.allowables)]}
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+
     @api.post("/jobs", status_code=202)
     def start(body: Submission, request: Request):
         require_workbench_origin(request)
         try:
             with CASE_LOCK:
+                if body.settings.basis == "engineering":
+                    engineering_check(body.settings)
+                    require(body.review_stamp == fingerprint(body.model_dump(mode="json", exclude={"review_stamp"})),
+                            "Review the current engineering inputs before submitting.")
                 return manager.launch(body)
         except (ValueError, OSError, KeyError) as exc:
             raise HTTPException(422, str(exc)) from exc
@@ -537,7 +628,7 @@ def router(manager, get_job):
         return path
 
     @api.get("/{case}/step-materials")
-    def step_materials(case: str, reference_K: float):
+    def step_materials(case: str, reference_K: float, frozen_cte: Literal["rebase", "keep"] = "rebase"):
         """Compile one consistent saved STEP snapshot without changing a study."""
         if not np.isfinite(reference_K) or reference_K <= 0:
             raise HTTPException(422, "Choose a positive stress-free temperature in K.")
@@ -554,20 +645,20 @@ def router(manager, get_job):
             if part.role == "fluid":
                 continue
             try:
-                available[tag] = compile_material(part, reference_K)
+                available[tag] = compile_material(part, reference_K, frozen_cte)
             except ValueError as exc:
                 skipped[tag] = str(exc)[:250]
         return {"materials": available, "skipped": skipped}
 
     @api.get("/{case}/step-material/{tag}")
-    def step_material(case: str,tag: int,reference_K: float):
+    def step_material(case: str, tag: int, reference_K: float, frozen_cte: Literal["rebase", "keep"] = "rebase"):
         try:
             with CASE_LOCK:
                 folder=case_folder(manager.root(),case)
                 cfg=load_config(folder/"config.json")
                 meta=json.loads((folder/"step.json").read_text())
                 part=cad_setup(cfg,meta).parts[tag]
-                return compile_material(part,reference_K)
+                return compile_material(part, reference_K, frozen_cte)
         except (OSError,ValueError,KeyError,TypeError) as exc:
             raise HTTPException(422,f"STEP solid {tag}: {exc}") from exc
 
@@ -588,8 +679,27 @@ def router(manager, get_job):
         with CASE_LOCK:
             path = library_file(case)
             path.parent.mkdir(exist_ok=True)
-            atomic_json(path, settings.model_dump(mode="json"))
-        return {"saved": True}
+            versions = path.parent / "setups"
+            if versions.is_symlink():
+                raise HTTPException(409, "Unsafe mechanical setup directory.")
+            versions.mkdir(exist_ok=True, mode=0o700)
+            raw = settings.model_dump(mode="json")
+            try:
+                if settings.parent:
+                    parent = Parent.model_validate(settings.parent.model_dump())
+                    require(resolve_parent(manager.root(), parent).case.name == case, "Wrong setup case.")
+                for value in ([json.loads(path.read_bytes())] if path.exists() else []) + [raw]:
+                    key = fingerprint(value)
+                    version = versions / (key + ".json")
+                    require(not version.is_symlink(), "Invalid setup revision.")
+                    if version.exists():
+                        require(json.loads(version.read_bytes()) == value, "Damaged setup revision.")
+                    else:
+                        atomic_json(version, value)
+                atomic_json(path, raw)
+            except (ValueError, KeyError, OSError) as exc:
+                raise HTTPException(409, str(exc)) from exc
+        return {"saved": True, "revision": key}
 
     @api.get("/{case}/{uid}")
     def result(case: str, uid: str, field: bool = False, recheck: bool = False):

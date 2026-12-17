@@ -36,3 +36,16 @@ def coarse_cfg(**overrides):
 @pytest.fixture
 def cfg():
     return coarse_cfg()
+
+
+@pytest.fixture
+def isolated_trash(monkeypatch, tmp_path):
+    """Never use a developer's real Trash in the automated suite."""
+    from gui import system_trash
+
+    def send(path):
+        destination = tmp_path / "MockTrash"
+        destination.mkdir(exist_ok=True)
+        path.rename(destination / path.name)
+
+    monkeypatch.setattr(system_trash, "native_move", send)

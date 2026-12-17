@@ -8,6 +8,7 @@ is in the input deck system (mm, MPa, N).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from scipy.sparse import coo_matrix
@@ -38,8 +39,15 @@ class Patch:
 
 
 def volumes(mesh: CadMesh):
-    tet = mesh.points_mm[mesh.tetrahedra]
-    det = np.linalg.det(tet[:, 1:] - tet[:, :1])
+    def determinants(cells):
+        tet = mesh.points_mm[cells]
+        return np.linalg.det(tet[:, 1:] - tet[:, :1])
+
+    if len(mesh.tetrahedra) >= 200000:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            det = np.concatenate(list(pool.map(determinants, np.array_split(mesh.tetrahedra, 32))))
+    else:
+        det = determinants(mesh.tetrahedra)
     require(np.isfinite(det).all() and (det != 0).all(), "Invalid or degenerate C3D4 element.")
     return abs(det) / 6
 
@@ -51,7 +59,16 @@ def _components(tri, tags, mates, normals):
     Bent interfaces may still be viewed, but do not define one nodal normal.
     """
     edges = np.sort(tri[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2), axis=1)
-    order = np.lexsort((edges[:, 1], edges[:, 0], mates.repeat(3), tags.repeat(3)))
+    bits = int(edges.max(initial=0)).bit_length()
+    width = int(max(tags.max(initial=0), mates.max(initial=0))).bit_length()
+    if len(edges) >= 200000 and 2 * (bits + width) <= 63:
+        # Lexicographic (tag, mate, edge), preserving ties on non-manifold edges.
+        codes = ((tags.astype(np.int64) << width) | mates).repeat(3)
+        codes = (((codes << bits) | edges[:, 0]) << bits) | edges[:, 1]
+        order = np.argsort(codes, kind="stable")
+        del codes
+    else:
+        order = np.lexsort((edges[:, 1], edges[:, 0], mates.repeat(3), tags.repeat(3)))
     rows = order // 3
     i, j = rows[:-1], rows[1:]
     adjacent = (
@@ -66,9 +83,9 @@ def _components(tri, tags, mates, normals):
     yield from np.split(np.argsort(labels, kind="stable"), np.cumsum(np.bincount(labels))[:-1])
 
 
-def patches(mesh: CadMesh, names: dict, volume: np.ndarray):
+def patches(mesh: CadMesh, names: dict, volume: np.ndarray, *, faces=None):
     """Use solved connectivity. A split contact has no common face IDs."""
-    exterior, owner, pairs = tetrahedron_faces(mesh)
+    exterior, owner, pairs = faces if faces is not None else tetrahedron_faces(mesh, packed=True)
     shared = entity_interfaces(mesh, pairs)
     tri = np.vstack((exterior, shared[:, :3]))
     # A geometrically smaller layer is the default observation side.

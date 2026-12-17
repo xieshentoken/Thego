@@ -101,6 +101,71 @@ def test_radiation_window_counts_wall_flux_and_qr_once(tmp_path):
                              "energy_tolerance": .025, "residual_tolerance": .02}, Residuals(), 60) is None
 
 
+def test_v2512_restart_uses_absolute_samples_and_only_new_steps(tmp_path):
+    for region, monitor, value in (("air", "wetHeat", "1"), ("air", "farHeat", "-1"),
+                                   ("body16", "peak_body16", "310 353.46")):
+        folder = tmp_path / "postProcessing" / region / monitor / "222"
+        folder.mkdir(parents=True)
+        (folder / "monitor.dat").write_text(
+            "".join(f"{t} {value}\n" for t in range(220, 281, 10)), encoding="ascii")
+
+    class Residuals:
+        def maximum(self, end, window_size):
+            assert window_size == 50
+            return {"h_initial": .01}
+
+    def audit(end):
+        return convergence(tmp_path, ["body16"], {}, {"air": "air", "has_ports": False}, 1.,
+                           {"radiation": False, "peak_tolerance_K": .1, "energy_tolerance": .025,
+                            "residual_tolerance": .02}, Residuals(), end, start=222)
+
+    assert audit(271) is None
+    assert audit(272)["window"] == [230, 270]
+    assert audit(281)["window"] == [240, 280]
+    log = tmp_path / "postProcessing/body16/peak_body16/222/monitor.dat"
+    log.write_text(log.read_text().replace("250 310 353.46", "250 310 353.58"))
+    assert not audit(281)["checks"]["steady_peaks"]
+    log.write_text(log.read_text().replace("250 310 353.58\n", ""))
+    assert audit(281) is None
+
+
+def test_restart_stops_after_two_stable_pressure_windows(tmp_path):
+    from optimizer.cht.shared_workflow import native_solve, STOP_FILE
+
+    ports = dict(wetHeat=950, inlet_mass=-.02, outlet_mass=.02, inlet_bulk=300,
+                 outlet_bulk=311.875, inlet_pressure=50, outlet_pressure=0)
+    for key, value in {**ports, "peak_body16": "310 353.46"}.items():
+        folder = tmp_path / "postProcessing" / ("coolant" if key in ports else "body16") / key / "222"
+        folder.mkdir(parents=True)
+        (folder / "monitor.dat").write_text("".join(f"{t} {value}\n" for t in range(230, 331, 10)))
+
+    def run(root, command, log, cancel, timeout, collect):
+        with (root / log).open("w") as stream:
+            for step in range(223, 332):
+                stream.write(f"Time = {step}\n")
+                for field in ("h", "p_rgh", "Ux", "Uy", "Uz"):
+                    stream.write(f"Solving for {field}, Initial residual = 0.01, Final residual = 0.0001,\n")
+                stream.write("ExecutionTime = 1 s\n")
+                stream.flush()
+                collect()
+                if (root / STOP_FILE).exists():
+                    assert step >= 320
+                    checkpoint = root / str(step) / "coolant"
+                    checkpoint.mkdir(parents=True)
+                    (checkpoint / "U").touch()
+                    return
+        pytest.fail("Restart never requested writeNow")
+
+    step, reason, report = native_solve(
+        tmp_path, dict(density_kg_m3=1000, flow_L_min=1.2, cp_J_kgK=4000),
+        dict(air="coolant", has_ports=True, materials={"body16": {"power_W": 950}}),
+        dict(monitors=["body16"], runtime_limit_h=3, radiation=False, peak_tolerance_K=.1,
+             energy_tolerance=.025, residual_tolerance=.02), 222, 1200, None, lambda _: None,
+        verify=True, runner=run)
+    assert reason == "threshold_stop" and step < 332
+    assert all(report["checks"].values())
+
+
 def test_shared_mesh_is_local_for_colab(tmp_path):
     from gui.colab_results import study_inputs
 

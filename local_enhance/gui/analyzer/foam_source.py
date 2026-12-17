@@ -318,7 +318,8 @@ def dependency_paths(src):
                     folder / "constant" / name / "polyMesh" / key for key in (*MESH_FILES, "boundary")
                 )
     require(
-        all(f.resolve() == f and f.is_relative_to(s.case) for f in paths), "Unsafe OpenFOAM cache dependency."
+        all(p.resolve() == p for p in {f.parent for f in paths})
+        and all(f.is_relative_to(s.case) and not f.is_symlink() for f in paths), "Unsafe OpenFOAM cache dependency."
     )
     return sorted(paths)
 

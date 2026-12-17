@@ -15,10 +15,43 @@ const AnalyzerCache=(()=>{
   class Changed extends Error {
     constructor(){super("Result changed. Select the source again to reload its fields.");}
   }
-  function create(api,{a,b,field,side,plane,signal},budget=192<<20){
+  // Attach an entire layer atomically. Full-volume extrema come from the service.
+  function attach(pair,data){
+    if(pair.skin.token!==data.token)throw new Changed();
+    const all=pair.skin.overlay==="ellipsoid", axes=all?[1,2,3]:[pair.skin.overlay==="axis1"?1:3];
+    const pending=[];
+    for(const role of roles)if(pair[role]){
+      const plot=pair[role],layer=data.layers[role],n=plot.values.length,e=layer?.extras;
+      const names=all?["Sxx","Syy","Szz","Sxy","Syz","Sxz"]:[];
+      for(const j of axes)names.push("sigma"+j+"_MPa","axis"+j+"_valid",...["x","y","z"].map(c=>"e"+j+c));
+      if(names.some(k=>e?.[k]?.length!==n))throw Error("Incomplete principal stress data.");
+      const glyph=new Float64Array(n);
+      for(const j of axes){
+        const valid=e["axis"+j+"_valid"],sigma=e["sigma"+j+"_MPa"];
+        for(let i=0;i<n;i++)if(all||valid[i])glyph[i]=Math.max(glyph[i],Math.abs(sigma[i]));
+      }
+      pending.push({plot,layer,extras:{...e,glyph_MPa:glyph}});
+    }
+    for(const {plot,layer,extras} of pending){
+      plot.extras=extras;plot.stats.maxVector=layer.peak;plot.note=layer.note;
+    }
+    pair.layerPending=false;
+  }
+  function loadAxes(api,pair,signal){
+    if(!pair.layerPending)return Promise.resolve();
+    if(!pair.loadingAxes){
+      const body={selection:pair.request,token:pair.skin.token};
+      pair.loadingAxes=api("/axes",{body,signal}).then(data=>{
+        signal.throwIfAborted();
+        attach(pair,data);
+      }).finally(()=>{delete pair.loadingAxes;});
+    }
+    return pair.loadingAxes;
+  }
+  function create(api,{a,b,field,side,plane,signal,overlay},budget=192<<20){
     const active=new Map(),idle=new Map(),pending=new Map(),summary=new Map();
     let bytes=0;
-    const base=region=>({a:a.id,b:b?.id??null,field:field.id,side,region,...(plane?{plane}:{})});
+    const base=region=>({a:a.id,b:b?.id??null,field:field.id,side,region,...(overlay&&overlay!=="native"?{overlay}:{}),...(plane?{plane}:{})});
     function verify(response){
       if(!response.revision||response.revision.a!==a.revision||response.revision.b!==(b?.revision??null))
         throw new Changed();
@@ -55,6 +88,10 @@ const AnalyzerCache=(()=>{
         controller.signal.throwIfAborted();signal.throwIfAborted();
         verify(data);
         const pair={...AnalyzerData.decode(data),region,field,request};
+        if(pair.skin){
+          if(pair.skin.overlay!==(request.overlay||"native"))throw new Changed();
+          pair.layerPending=pair.skin.overlay!=="native";
+        }
         if(!pair.a)throw Error("Missing reference field.");
         const offset=pair.offset??pair.a.offset;
         if(plane&&plane[3]===null){
@@ -81,7 +118,7 @@ const AnalyzerCache=(()=>{
       const issues=[];
       while(remaining.length){
         signal.throwIfAborted();
-        const ids=remaining.splice(0,8).filter(id=>!summary.has(id));
+        const ids=remaining.splice(0,field.id==="T"&&!plane&&!b?16:8).filter(id=>!summary.has(id));
         if(!ids.length)continue;
         const data=await api("/overview",{body:{...base(ids[0]),regions:ids},signal});
         signal.throwIfAborted();
@@ -104,5 +141,5 @@ const AnalyzerCache=(()=>{
     return {load,retain,overview,summary,clear,get:id=>active.get(id),get bytes(){return bytes;},
       get plane(){return plane;},get signal(){return signal;}};
   }
-  return {create,Changed};
+  return {create,Changed,loadAxes};
 })();

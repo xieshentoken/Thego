@@ -6,7 +6,7 @@ Runs the optimiser in a background thread (one job at a time) and exposes:
     GET  /api/cases                 case configs found under cases/*/config.json
     GET  /api/cases/{name}          one case config (merged with defaults)
     PATCH /api/cases/{name}         rename a case without changing its ID
-    DELETE /api/cases/{name}        move a case to the local case trash
+    DELETE /api/cases/{name}        move a case to macOS Trash
     POST /api/preview               validate a config; geometry + material check (no solve)
     POST /api/run                   start a job          -> {"job": id}
     GET  /api/jobs/{id}/state       status, new log lines / iterations since cursors
@@ -19,7 +19,7 @@ Runs the optimiser in a background thread (one job at a time) and exposes:
     GET  /api/runs/checkpoint       read a saved OpenFOAM audit
     GET  /api/runs/energy           signed heat rates for one OpenFOAM checkpoint
     PATCH /api/runs                 rename a saved run
-    DELETE /api/runs                move saved result files to the run trash
+    DELETE /api/runs                move saved result files to macOS Trash
     POST /api/runs/import           import a ZIP of native Thego results
     GET  /api/runs/export           download one run as a native Thego ZIP
     POST /api/runs/open             load a previous run as a finished job
@@ -40,6 +40,11 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import HTMLResponse
+from optimizer import __version__
+from . import provenance
+from .local_access import LocalAccess, HOSTS
 from fastapi import FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -60,7 +65,7 @@ from optimizer.materials import MaterialPrecheckError
 from optimizer.mma_driver import InfeasibleProblem, finalize, prechecks, run_problem1, run_problem2
 
 from .cad_cases import cad_grid, create_cad_router, preview_setup, setup_for_case
-from .cases import (CASE_LOCK, RenameCase, atomic_json, case_config_path, create_case_router, move_to_case_trash,
+from .cases import (CASE_LOCK, RenameCase, atomic_json, case_config_path, create_case_router,
                     read_case_config, require_workbench_origin)
 from .cht_results import create_cht_router
 from .analyzer.routes import router as analyzer_router
@@ -75,14 +80,16 @@ from .projects import ProjectStore, create_project_router
 from .recipe_results import RecipeRequest, family, source_inputs, source_path
 from .run_export import build_run_zip
 from .run_history import (ARTIFACTS, SUMMARIES, find_run, has_manufacturing_csv, list_runs,
-                          read_checkpoint, rename_run, trash_run)
+                          read_checkpoint, rename_run)
 from .run_import import import_run_archive
 from .uniform_history import attach_comparison
 from .energy import checkpoint_energy, design_energy
 
 from .storage_root import data_root, MARKER
-from . import storage
+from . import storage, storage_control
 from .storage_catalog import record_tools
+from .trash import Trash
+from . import system_trash
 
 ROOT = data_root()
 STATIC = Path(__file__).resolve().parent / "static"
@@ -90,12 +97,16 @@ log = logging.getLogger("optimizer")
 
 @asynccontextmanager
 async def server_lifespan(_app):
-    ProjectStore(ROOT).recover()
+    store = ProjectStore(ROOT)
+    store.recover()
+    if (store.root / "workspace/trash-pending.json").exists():
+        with store.trash_lock():
+            system_trash.recover(store)
     colab_jobs.restore()
     yield
 
 
-app = FastAPI(title="Conductivity Workbench", docs_url="/api/docs", lifespan=server_lifespan)
+app = FastAPI(title="Conductivity Workbench", version=__version__, docs_url="/api/docs", lifespan=server_lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 app.include_router(create_cad_router(lambda: ROOT))
 app.include_router(create_cht_router(lambda: ROOT))
@@ -238,14 +249,25 @@ def protect_case(case: str, folder: Path) -> None:
         raise HTTPException(409, "Stop the active run before moving this case.")
 
 
-def remove_case(case: str) -> None:
-    with RUN_LOCK, CASE_LOCK:
-        config = case_config_path(ROOT, case)
-        protect_case(case, config.parent)
-        move_to_case_trash(ROOT, case)
-        for job_id, job in list(JOBS.items()):
-            if job.cfg.path == config:
-                JOBS.pop(job_id)
+def evict_removed(data):
+    removed = []
+    for key, job in list(JOBS.items()):
+        if data["kind"] == "run":
+            match = job.out_dir == (ROOT / data["target"]).parent and job.mode == data["mode"]
+        else:
+            match = job.cfg.path and job.cfg.path.parent.name in data["cases"]
+        if match:
+            JOBS.pop(key)
+            removed.append(key)
+    return removed
+
+
+trash = Trash(lambda: ROOT, RUN_LOCK, protect_case, lambda: colab_jobs.workers, evict_removed)
+app.include_router(trash.router())
+
+
+def remove_case(case: str) -> dict:
+    return trash.process("case", case)
 
 
 def assign_project(case: str, project_id: str) -> dict:
@@ -349,6 +371,10 @@ def _run_job(job: Job, recipe=None) -> None:
                 raise ConfigError(f"Could not freeze the wet-wall CSV from {source}: {exc}") from exc
             boundary["csv"] = frozen.relative_to(job.cfg.base_dir).as_posix()
         atomic_json(job.out_dir / "config.json", job.cfg.raw)
+        job.submission = provenance.freeze(job.mode, case=job.cfg.path.parent if job.cfg.path else None,
+                                           settings=job.cfg.raw, inputs={"backend": job.backend_name,
+                                           "max_iter": job.max_iter, "parent": provenance.digest(recipe[1]) if recipe else None})
+        atomic_json(job.out_dir / "submission.json", job.submission)
         if recipe is None:
             summary = _optimise_job(job)
         else:
@@ -401,8 +427,13 @@ def _run_job(job: Job, recipe=None) -> None:
         if fh is not None:
             log.removeHandler(fh)
             fh.close()
-        if (ROOT / MARKER).exists() and job.out_dir.is_dir():
-            record_tools(job.out_dir, "Thego · " + job.backend_name, job.started, status=status)
+        try:
+            if (ROOT / MARKER).exists() and job.out_dir.is_dir():
+                record_tools(job.out_dir, "Thego · " + job.backend_name, job.started, status=status)
+            provenance.publish(job.out_dir, getattr(job, "submission", None), status, solver=job.backend_name)
+        except (OSError, ValueError):
+            log.exception("Could not publish the run manifest")
+            job.error = "Calculation record incomplete."
         with RUN_LOCK, job.lock:
             if CURRENT["id"] == job.id:
                 CURRENT["id"] = None
@@ -445,8 +476,9 @@ def _make_cfg(body: ConfigBody) -> Config:
 
 # ================================================================= endpoints
 @app.get("/")
-def index() -> FileResponse:
-    return FileResponse(STATIC / "index.html")
+def index() -> HTMLResponse:
+    page = (STATIC / "index.html").read_text().replace("{{version}}", __version__)
+    return HTMLResponse(page.replace("{{material_review}}", "2"))
 
 
 @app.post("/api/preview")
@@ -695,6 +727,20 @@ def runs() -> list[dict]:
         return list_runs(ROOT)
 
 
+@app.get("/api/runs/provenance")
+def provenance_detail(path: str) -> dict:
+    with RUN_LOCK, CASE_LOCK:
+        rows = mechanics.history(ROOT) if "/mechanics/" in path else list_runs(ROOT)
+        row = next((item for item in rows if item.get("path") == path), None)
+        if not row:
+            raise HTTPException(404, "Run not found.")
+        folder = ROOT / path if row.get("kind") == "mechanics" else (ROOT / path).parent
+        case = (ROOT / "cases" / row["case"]).resolve()
+        if not folder.resolve().is_relative_to(case):
+            raise HTTPException(404, "Run not found.")
+        return provenance.read(folder)
+
+
 @app.get("/api/runs/checkpoint")
 def checkpoint(path: str) -> dict:
     with RUN_LOCK:
@@ -719,21 +765,7 @@ def set_run_name(body: RenameRun, request: Request) -> dict:
 @app.delete("/api/runs")
 def delete_run(body: OpenBody, request: Request) -> dict:
     require_workbench_origin(request)
-    with RUN_LOCK:
-        path = find_run(ROOT, body.path)
-        active = JOBS.get(CURRENT["id"])
-        case = case_config_path(ROOT, path.relative_to(ROOT.resolve()).parts[1]).parent
-        if mechanical_jobs.busy(case.name) or cht_workflow.busy(case) or colab_jobs.busy(case.name):
-            raise HTTPException(409, "Stop the active CHT workflow before deleting its results.")
-        if active and active.out_dir == path.parent:
-            raise HTTPException(409, "Stop the active run before deleting its results.")
-        ProjectStore(ROOT).writable_case(case.name)
-        trash_run(ROOT, path)
-        removed = [key for key, job in JOBS.items()
-                   if job.out_dir == path.parent and job.mode == SUMMARIES[path.name]]
-        for key in removed:
-            JOBS.pop(key)
-    return {"path": body.path, "jobs": removed}
+    return trash.process("run", body.path)
 
 
 @app.post("/api/runs/open")
@@ -795,7 +827,18 @@ colab_jobs = ColabJobs(lambda: ROOT, RUN_LOCK, cht_workflow, lambda: CURRENT["id
 from .checkpoint_actions import router as checkpoint_router
 app.include_router(colab_jobs.router())
 app.include_router(checkpoint_router(lambda: ROOT, cht_workflow, colab_jobs))
-app.include_router(storage.router(lambda: ROOT, RUN_LOCK, protect_case))
+
+
+def storage_busy():
+    return (CURRENT["id"] is not None or cht_workflow.busy() or mechanical_jobs.busy()
+            or colab_jobs.busy() or any(t.is_alive() for t in colab_jobs.workers.values()))
+
+
+migration = storage_control.Control(storage_busy)
+app.add_middleware(migration.gate.middleware)
+app.add_middleware(LocalAccess)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(HOSTS), www_redirect=False)
+app.include_router(storage.router(lambda: ROOT, RUN_LOCK, protect_case, migration))
 
 
 def _load_saved_run(p: Path, case_path: Path) -> Job:

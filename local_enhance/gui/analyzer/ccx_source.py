@@ -5,21 +5,27 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
-from dataclasses import dataclass
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
 from hashlib import sha256
 from io import BytesIO
 from math import prod
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
+from zlib import error as CompressionError
 
 import numpy as np
 
 from optimizer.cad_mesh import CadMesh
 from optimizer.cht.shared_mesh import require
 from optimizer.mechanics import analyzer
+from . import geometry_cache
 
 # Shared CHT grids can exceed the separate STEP meshing budget. Keep archive reads bounded.
-MAX_RESULT_ELEMENTS = 1_000_000
+MAX_RESULT_ELEMENTS = 3_000_000
+MAX_RESULT_NODES = 4_000_000
+MAX_ARCHIVE_BYTES = 640 << 20
+MAX_LOADED_BYTES = 512 << 20
 
 
 @dataclass
@@ -34,6 +40,17 @@ class Source:
     settings: dict
     metrics: dict
     report: dict
+    junctions: np.ndarray | None = None
+    step_key: str = ''
+    mesh_key: object = field(default_factory=object)
+
+    def cache_arrays(self):
+        yield from self.fields.values()
+        yield self.volume
+        yield self.unavailable
+        yield self.junctions
+        for patch in self.patches:
+            yield from (patch.faces, patch.owners, patch.neighbors, patch.area, patch.normal, patch.nodes)
 
 
 def _read(root, name, expected=None, limit=16 << 20):
@@ -46,14 +63,17 @@ def _read(root, name, expected=None, limit=16 << 20):
     return raw
 
 
-def _arrays(raw):
+def _arrays(raw, derived=()):
     """Bound sizes before loading NPY members, including their declared array shape."""
     chosen = {"points", "cells", "entity", "S", "E", "T", "vd", "U", "fixed"}
     with ZipFile(BytesIO(raw)) as zipfile:
+        if derived:
+            chosen = set(derived) & {"vm", "principal", "minimum", "strain"}
         names = zipfile.namelist()
         require(len(names) == len(set(names)) <= 64, "Duplicate or unexpected fields.npz members.")
-        require(sum(info.file_size for info in zipfile.infolist()) <= 512 << 20, "Oversized fields.npz.")
-        arrays = {}
+        require(sum(info.file_size for info in zipfile.infolist()) <= MAX_ARCHIVE_BYTES, "Oversized fields.npz.")
+        members = []
+        loaded_bytes = 0
         for key in sorted(chosen):
             if f"{key}.npy" not in names:
                 continue
@@ -74,16 +94,38 @@ def _arrays(raw):
                     and prod(shape) * dtype.itemsize == info.file_size - f.tell(),
                     f"Invalid {key} shape or dtype.",
                 )
-            a = np.load(BytesIO(zipfile.read(info)), allow_pickle=False)
+                # Budget for conversion to 64-bit arrays, including small on-disk dtypes.
+                loaded_bytes += prod(shape) * 8
+                require(loaded_bytes <= MAX_LOADED_BYTES, "Oversized structural arrays.")
+            members.append((key, info))
+
+        def load(member):
+            key, info = member
+            # Bound memory up front, then inflate independent ZIP members concurrently.
+            with zipfile.open(info) as stream:
+                a = np.lib.format.read_array(stream, allow_pickle=False)
             require(np.isfinite(a).all(), f"Non-finite {key} values in fields.npz.")
-            arrays[key] = a.astype(np.int64 if key in ("cells", "entity") else np.float64, copy=False)
-    return arrays
+            return key, a.astype(np.int64 if key in ("cells", "entity") else np.float64, copy=False)
+
+        if loaded_bytes >= 32 << 20 and len(members) > 1:
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                return dict(pool.map(load, members))
+        return dict(map(load, members))
+
+
+def optional_scalars(src, name, digest, keys):
+    raw = _read(src["folder"], name, digest, 512 << 20)
+    try:
+        return _arrays(raw, derived=keys)
+    except (ValueError, OSError, EOFError, BadZipFile, CompressionError):
+        # Only the optional members can fall back to the already verified tensor.
+        return {}
 
 
 def _mesh(a):
     points, cells, tags = a["points"], a["cells"], a["entity"]
     require(
-        points.ndim == 2 and points.shape[1] == 3 and 4 <= len(points) <= 4 * MAX_RESULT_ELEMENTS,
+        points.ndim == 2 and points.shape[1] == 3 and 4 <= len(points) <= MAX_RESULT_NODES,
         "Invalid structural node coordinates.",
     )
     require(
@@ -141,7 +183,7 @@ def _blocked(mesh, arrays, settings, root, report, prefix, warnings):
     return blocked
 
 
-def _open(src):
+def _open(src, previous, disk):
     root, case = Path(src["folder"]), Path(src["case_dir"])
     report = json.loads(_read(root, "analysis.json"))
     require(report["case"] == src["case"] and report["id"] == root.name, "Wrong analysis identity.")
@@ -162,8 +204,11 @@ def _open(src):
     tags = list(map(int, np.unique(mesh.entity)))
     require(set(map(int, materials)) == set(tags), "Structural entity list does not match material cards.")
     step_sha = report.get("inputs", {}).get("step.json")
+    step_key = ""
     if (case / "step.json").is_file():
-        records = json.loads(_read(case, "step.json", step_sha))["solids"]
+        step_bytes = _read(case, "step.json", step_sha)
+        step_key = sha256(step_bytes).hexdigest()
+        records = json.loads(step_bytes)["solids"]
         labels = {int(r["id"]): str(r["name"]).strip() for r in records}
         require(len(labels) == len(records) and set(tags) <= set(labels), "STEP solid identities differ.")
         if not step_sha:
@@ -186,16 +231,31 @@ def _open(src):
     for k in ("S", "E", "U", "vd", "T"):
         if k not in arrays:
             warnings.append(f"{key} lacks {k}. Dependent fields unavailable.")
-    volume = analyzer.volumes(mesh)
-    boundaries = list(analyzer.patches(mesh, names, volume))
+    # Only reuse derived geometry after validating this archive and checking
+    # ordered coordinates, connectivity, entity assignment and patch tie-breaks.
+    shared = next((other for other in previous if other.names == names and other.step_key == step_key and all(
+        np.array_equal(arrays[k], other.fields[k]) for k in ("entity", "cells", "points")
+    )), None)
+    mesh_key = object()
+    if shared is None and disk is not None:
+        mesh_key, volume, boundaries, junctions = geometry_cache.build(mesh, names, disk, step_key)
+    elif shared is None:
+        volume = analyzer.volumes(mesh)
+        boundaries = list(analyzer.patches(mesh, names, volume))
+        junctions = analyzer.unavailable_nodes(mesh, boundaries, np.zeros(len(mesh.points_mm), bool))
+    else:
+        mesh, volume, boundaries = shared.mesh, shared.volume, shared.patches
+        mesh_key, junctions = shared.mesh_key, shared.junctions
+        for k in ("points", "cells", "entity"):
+            arrays[k] = shared.fields[k]
     blocked = _blocked(mesh, arrays, settings, root, report, prefix, warnings)
-    unavailable = analyzer.unavailable_nodes(mesh, boundaries, blocked)
-    return Source(mesh, volume, boundaries, names, arrays, unavailable, warnings, settings, metrics, report)
+    return Source(mesh, volume, boundaries, names, arrays, junctions | blocked, warnings, settings,
+                  metrics, report, junctions=junctions, step_key=step_key, mesh_key=mesh_key)
 
 
-def read(src):
+def read(src, previous=(), *, disk=None):
     try:
-        return _open(src)
+        return _open(src, previous, disk)
     except (
         BadZipFile,
         OSError,
@@ -238,6 +298,10 @@ class ThermalSource:
     ds: Source
     kappa: np.ndarray
     materials: dict
+
+    def cache_arrays(self):
+        yield self.kappa
+        yield from self.ds.cache_arrays()
 
     @property
     def size(self):

@@ -49,3 +49,41 @@ def foam(case, script, log, cancel, timeout, poll=None, mount="/case"):
         subprocess.run([docker, "stop", "--time", "5", name], capture_output=True, timeout=20, check=False)
 
     process(command, case / log, cancel, timeout, poll, stop=stop)
+
+
+def native_foam(case, script, log, cancel, timeout, poll=None, *, bashrc):
+    """Run only the generated v2512 baseline command inside the Colab worker."""
+    import os
+    import signal
+
+    if not Path(bashrc).is_absolute() or not Path(bashrc).is_file():
+        raise ValueError("Missing OpenFOAM environment file.")
+    # The fixed partition may have more ranks than the runtime's physical cores.
+    command = ["/bin/bash", "-c", 'foam=$1; shift; source "$foam" && test "$WM_PROJECT_VERSION" = v2512 || exit 1\n'
+               'export OMPI_MCA_rmaps_base_oversubscribe=1\n' + script, "thego", bashrc]
+    if cancel.is_set():
+        raise Cancelled("Baseline cancelled before launch.")
+    start = time.monotonic()
+    with (case/log).open("wb") as output, subprocess.Popen(
+            command, cwd=case, stdout=output, stderr=subprocess.STDOUT, start_new_session=True) as job:
+        try:
+            while job.poll() is None:
+                if cancel.wait(0.5):
+                    raise Cancelled("Baseline cancelled.")
+                if time.monotonic() - start > timeout:
+                    raise TimeoutError("OpenFOAM runtime limit exceeded.")
+                if poll:
+                    poll()
+        finally:
+            if job.poll() is None:
+                try:
+                    os.killpg(job.pid, signal.SIGTERM)
+                    job.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    os.killpg(job.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+    if job.returncode:
+        with (case/log).open("rb") as stream:
+            stream.seek(max(0, (case/log).stat().st_size-1350))
+            raise ValueError(f"v2512 exited {job.returncode}: "+stream.read().decode(errors="replace"))

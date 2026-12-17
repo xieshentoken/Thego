@@ -46,6 +46,11 @@ const CadCases = (() => {
         materialChanged();
       },
     });
+    const screening = MaterialScreening.mount({api});
+    find("#screen-open").onclick = () => {
+      if (current && !assigning.size && !importingMaterials) screening.open(current, partId);
+      else report("Wait for STEP material changes to finish.");
+    };
     const library = MaterialLibrary.mount({api,registry});
     const batch = MaterialAssignment.mount({find,api,library,table,current:() => current,target,assignment,
       editable:() => !locked && !saving && !assigning.size && !importingMaterials,changed:materialChanged,report});
@@ -212,6 +217,7 @@ const CadCases = (() => {
     function render(caseName, cfg, metadata, surface) {
       showResults();
       registry?.close();
+      screening.close();
       assigning.clear();
       partId = null;
       current = metadata && surface ? {

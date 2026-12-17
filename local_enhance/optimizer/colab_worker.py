@@ -5,12 +5,15 @@ from contextlib import contextmanager
 from functools import partial
 import json
 import logging
+import os
 from pathlib import Path
 import sys
 import time
 
+from .linux_runtime import JobMeter
 from .cad_mesh import RUN_MESH
 from .cht.binding import unpack_mesh
+from .cht.shared_restart import SavedIteration, validate_fields
 from .cht.solver import Cancelled, solve
 from .cht.workflow import STAGES, calculate
 from .colab_packet import join, pack, split, unpack, write_status
@@ -110,6 +113,7 @@ def result_files(directory: Path, stage: str, outcome: dict) -> dict[str, Path]:
 
 class Worker:
     def __init__(self, root: Path, request: dict):
+        self.meter = JobMeter()
         self.root, self.request = root, request
         self.identity = request["identity"]
         self.limit = JobLimit(root, request["limit_h"])
@@ -119,7 +123,7 @@ class Worker:
         self.continuation_monitor = None
 
     def update(self, **values):
-        self.status.update(values, updated=time.time())
+        self.status.update(values, updated=time.time(), performance=self.meter.sample())
         write_status(self.root / "status.json", self.status)
 
     def progress(self, message: str, iteration: int | None = None):
@@ -127,6 +131,8 @@ class Worker:
             from .cht.radiation_audit import heat_samples
             study, air, radiation = self.continuation_monitor
             self.status["heat_samples"]=heat_samples(study/"baseline",air,radiation)[-120:]
+            iteration = int(message.split()[2])
+        if self.identity.get("scope") in ("shared-baseline", "shared-verify") and message.startswith("OpenFOAM iteration "):
             iteration = int(message.split()[2])
         self.update(stage=self.stage, message=message, iteration=iteration)
 
@@ -151,6 +157,61 @@ class Worker:
         settings = json.loads((study / "conditions.json").read_text())
         raw = json.loads((study / "config-snapshot.json").read_text())
         state["materials"] = json.loads((study / "materials-snapshot.json").read_text())
+        if self.identity.get("scope") == "shared-verify":
+            from .cht.shared_runtime import native_foam
+            from .cht.shared_workflow import verify
+            mode = self.identity["mode"]
+            accepted = json.loads((study / "accepted.json").read_text())
+            from .cht.drift_review import eligible
+            review = accepted.get("manual_review", {})
+            manual = (eligible(accepted["baseline"]) and review.get("study") == study.name
+                      and review.get("reason") == "user_accepted_peak_drift"
+                      and review.get("peak_drift_K") == accepted["baseline"]["peak_drift_K"])
+            if (mode not in OPTIMISATIONS or state.get("mesh_kind") != "shared-tet"
+                    or state.get("cooling_mode") != "liquid"
+                    or not (accepted["baseline"]["accepted"] or manual) or not accepted[mode]["accepted"]):
+                raise ValueError("Missing accepted shared-grid results.")
+            self.stage = "verify-" + mode
+            self.status["stages"][self.stage] = {"status": "running"}
+            self.progress("Mapping the accepted design onto the copper baseline mesh")
+            runner = partial(native_foam, bashrc=self.request["foam_bashrc"])
+            result = verify(case, study, self.stage, state, settings, accepted,
+                            self.limit, self.progress, runner=runner)
+            if manual:
+                result["baseline_review"] = review
+                write_status(study / self.stage / "audit.json", result)
+            self.publish(self.stage, study / self.stage, result)
+            return
+        if self.identity.get("scope") == "shared-baseline":
+            from .cht.shared_runtime import native_foam
+            from .cht.shared_workflow import baseline
+            if state.get("mesh_kind") != "shared-tet" or state.get("study_type") == "standalone":
+                raise ValueError("Unexpected grid for shared baseline.")
+            self.stage = "baseline"
+            self.status["stages"]["baseline"] = {"status":"running"}
+            self.progress("Starting OpenFOAM v2512 baseline")
+            runner = partial(native_foam, bashrc=self.request["foam_bashrc"])
+            start = self.identity.get("resume_from", 0)
+            try:
+                result = baseline(case, study, state, settings, self.limit, self.progress, runner=runner,
+                                  **({"resume_from": start} if start else {}))
+            except SavedIteration as stop:
+                self.limit.check()
+                self.progress("Checking the restart fields", stop.iteration)
+                spec = json.loads((study / "operating.json").read_text())
+                files = validate_fields(study/"baseline"/str(stop.iteration), study/"mesh", state, spec, stop.iteration)
+                self.progress("Preparing restart checkpoint", stop.iteration)
+                bundle = self.root / "restart.zip"
+                pack(bundle, {**self.identity, "stage":"restart", "iteration":stop.iteration,
+                              "input":self.request["input"]["sha256"]}, files)
+                self.status["ready"]["restart"] = split(bundle, self.root, "restart")
+                bundle.unlink()
+                self.status["stages"]["baseline"] = {"status":"paused"}
+                self.update(state="partial", message="Time limit reached. Restart checkpoint ready.",
+                            iteration=stop.iteration)
+                return
+            self.publish("baseline", study/"baseline", result)
+            return
         frozen = self.identity.get("scope") == "frozen"
         if not frozen:
             unpack_mesh(study / "strict.tar.gz", study / "mesh")
@@ -209,18 +270,30 @@ class Worker:
             else:
                 self.stage = self.identity["mode"]
                 self.publish(self.stage, run_problem(case, self.stage, self.limit, self.progress), {"accepted": True})
+            if "restart" in self.status["ready"]:
+                return
             warning = any(row["status"] != "done" for row in self.status["stages"].values())
             self.update(state="partial" if warning else "done", message="Cloud processing complete")
         except Cancelled as exc:
-            self.update(state="cancelled", message=str(exc))
+            self.fail("cancelled", str(exc))
         except Exception as exc:
             log.exception("Colab worker failed")
-            self.update(state="error", message=f"{type(exc).__name__}: {str(exc)[-1600:]}")
+            self.fail("error", f"{type(exc).__name__}: {str(exc)[-1600:]}")
+
+    def fail(self, state, message):
+        for row in self.status["stages"].values():
+            if row.get("status") == "running":
+                row["status"] = state
+        self.update(state=state, message=message)
 
 
 def main() -> None:
     directory = Path(sys.argv[1]).resolve()
-    Worker(directory, json.loads((directory / "request.json").read_text())).run()
+    worker = Worker(directory, json.loads((directory / "request.json").read_text()))
+    # Limit BLAS independently of the single-threaded MPI ranks. MKL loads lazily.
+    os.environ["MKL_NUM_THREADS"] = str(min(worker.meter.host["cpus"], 8))
+    os.environ.setdefault("MKL_THREADING_LAYER", "GNU")
+    worker.run()
 
 
 if __name__ == "__main__":

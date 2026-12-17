@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Thego · Verification recovery</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:10vh 20px;max-width:690px;background:#faf9f7;color:#171717;font:15px/1.5 Inter,-apple-system,sans-serif}
+header{color:#223c5b;font:12px ui-monospace,monospace;letter-spacing:.07em}
+h1{font:600 30px Newsreader,Georgia,serif;margin:12px 0 24px}
+main{border:1px solid #e6e4e0;background:white;border-radius:16px;padding:24px}
+p{color:#606060;overflow-wrap:anywhere}strong{font-size:16px}#status{background:#eef3f8;padding:12px;border-radius:8px;color:#223c5b}
+button{margin:6px 8px 0 0;padding:10px 14px;border:1px solid #223c5b;color:white;background:#223c5b;border-radius:9px;font:inherit;cursor:pointer}
+button:enabled:hover{background:#182f49}button:disabled{background:white;color:#777;border-color:#e6e4e0;cursor:default}
+</style>
+<header>THEGO &nbsp; / &nbsp; COLAB</header><h1>Verification recovery</h1>
+<main><strong id="job">Reading verification…</strong><p id="source"></p><p id="status" role="status"></p>
+<p>Save the next completed step and stop the solver. After reconstruction, recheck the saved fields against the original limits and return them to this study.</p>
+<button id="save" disabled>Save checkpoint and stop</button><button id="audit" disabled>Re-audit and return</button>
+<p id="notice" aria-live="polite"></p></main>
+<script>
+const el=id=>document.getElementById(id);
+let job, pending=false;
+async function update(){
+  if(pending)return;
+  try {
+    const r=await fetch('/state',{cache:'no-store'});
+    if(!r.ok)throw Error('Cannot load the local job.');
+    const s=await r.json(), i=s.identity;
+    job=i.job;
+    el('job').textContent='Problem '+i.mode.slice(-1)+' · Study '+i.study;
+    el('source').textContent=s.session+' · '+i.case+' · '+i.job.slice(0,8);
+    el('status').textContent=[s.state,s.message,s.transfer?.join(' / ')].filter(Boolean).join(' · ');
+    el('save').disabled=s.busy||s.saved||s.state!=='running'||!s.iteration;
+    el('audit').disabled=s.busy||!s.saved||!['error','interrupted','partial'].includes(s.state);
+    el('notice').textContent=s.notice;
+  }catch(e){el('notice').textContent=e.message;el('save').disabled=el('audit').disabled=true}
+}
+for(const a of ['save','audit'])el(a).onclick=async()=>{
+  pending=true;el('save').disabled=el('audit').disabled=true;
+  try {
+    const r=await fetch('/'+a,{method:'POST',headers:{'X-Thego-Job':job}});
+    if(!r.ok)throw Error((await r.json()).detail);
+  }catch(e){el('notice').textContent=e.message}
+  finally{pending=false;await update()}
+};
+update();setInterval(update,3000);
+</script></html>

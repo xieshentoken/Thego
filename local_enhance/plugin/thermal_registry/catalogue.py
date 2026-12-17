@@ -5,7 +5,7 @@ import io
 import json
 from typing import Literal
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Query
 from pydantic import Field, ValidationError
 
 from gui.cases import CASE_LOCK, atomic_json
@@ -13,6 +13,7 @@ from .import_tables import Tables, prepare_tables, HEADERS
 from .profile_store import ProfileStore
 from .profiles import Draft, EXTRAS, Model, Profile, SourceRevision
 from .supplements import EstimateRequest, composite_draft, references
+from .screening import screening_cards
 from .supplier import MissingThermalData, convert
 
 COLUMNS = {"name": "name", "category": "category", "kind": "kind", "source": "source",
@@ -101,6 +102,13 @@ def add_catalogue(router, root, viewer, invoke, get):
         with CASE_LOCK:
             store = ProfileStore(root())
             return {"cards": cards(store), "archived": sorted(store.archived()), "units": EXTRAS}
+
+    @router.get("/library/screening")
+    def screening(reference_K: float = Query(gt=0, allow_inf_nan=False)):
+        with CASE_LOCK:
+            store = ProfileStore(root())
+            records, archived = cards(store), store.archived()
+        return screening_cards(records, archived, reference_K)
 
     @router.put("/library/{profile_id}/archive")
     def archive(profile_id: str, archived: bool):

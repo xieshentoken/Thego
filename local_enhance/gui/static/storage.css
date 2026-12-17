@@ -80,3 +80,25 @@
   #st-list summary { align-items: baseline; }
   #st-list summary small { max-width: 45%; }
 }
+#st-Settings #st-destination { flex: 1 1 240px; min-width: 0; margin: 0; }
+#st-Settings #st-cache-limit { width: 9ch; min-width: 108px; margin: 0; }
+#st-Settings #st-copy-info { margin-top: var(--space-2); }
+#st-report { padding: var(--space-3); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-md); overflow-wrap: anywhere; }
+#st-report, #st-later { margin-top: var(--space-3); font-size: var(--fs-sm); }
+#st-later summary { cursor: pointer; color: var(--ink-2); margin-bottom: var(--space-2); }
+#st-progress { width: 100%; accent-color: var(--accent); }
+#st-Settings #st-summary { margin: 0; }
+#st-Settings :is(#st-review,#st-progress,#st-reload) { margin-top: var(--space-3); }
+#st-report.st-error { color: var(--critical); }
+
+.case-dialog.trash-review { width: min(510px, calc(100vw - 32px)); max-height: 90dvh; overflow: auto; }
+.trash-items { max-height: 35dvh; overflow: auto; }
+.trash-row { display: flex; gap: var(--space-3); align-items: center; justify-content: space-between;
+  padding-block: var(--space-3); border-bottom: 1px solid var(--line); font-size: var(--fs-sm); }
+.trash-row > :first-child { overflow-wrap: anywhere; min-width: 0; }
+.trash-row > :last-child { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+#storage-dialog .st-actions { flex-wrap: wrap; }
+#storage-dialog nav { overflow-x: auto; }
+#storage-dialog [role="tab"] { white-space: nowrap; }
+
+.trash-review .form-error:empty { display: none; }

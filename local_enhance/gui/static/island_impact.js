@@ -8,9 +8,9 @@ window.IslandImpact = { mount({ api, post, color, exportDesign }) {
   const exportButton = el("export");
   let job = null, version = 0, data = null, preview = null, hits = [];
   let verified = null;
-  const storageKey = "thego.island-comparisons.v1";
+  const comparisonStore = "thego.island-comparisons.v1";
   let library = new Map();
-  try { library = new Map(JSON.parse(sessionStorage.getItem(storageKey) || "[]")); }
+  try { library = new Map(JSON.parse(sessionStorage.getItem(comparisonStore) || "[]")); }
   catch { /* Session storage can be disabled. Comparisons still work in this tab. */ }
 
   function showReports() {
@@ -28,7 +28,7 @@ window.IslandImpact = { mount({ api, post, color, exportDesign }) {
     library.delete(source);
     library.set(source, [item, ...prior.filter(row => row.key !== item.key)].slice(0, 48));
     if (library.size > 8) library.delete(library.keys().next().value);
-    try { sessionStorage.setItem(storageKey, JSON.stringify([...library])); }
+    try { sessionStorage.setItem(comparisonStore, JSON.stringify([...library])); }
     catch { /* The in-memory record is available for the current page. */ }
     showReports();
   }

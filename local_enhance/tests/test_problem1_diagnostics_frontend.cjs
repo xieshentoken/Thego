@@ -6,7 +6,7 @@ const vm = require("node:vm");
 
 const source = name => fs.readFileSync(path.join(__dirname, "../gui/static", name), "utf8");
 const model = {
-  case: "step_820d5bf3d753", study: "0a298fce6971",
+  case: "step_0011223344ff", study: "0011223344aa",
   status: "precheck_unmet", temperature_limit_K: 373.15, peak_K: 506.997, over_limit_K: 133.847,
   baseline_iteration: 42, reason: "The reference exceeded the limit.", workflow_test: true,
   peak_source: "Thego FEM · frozen OpenFOAM wall",
@@ -44,7 +44,7 @@ function fixture(diagnosis = model) {
     api: async url => { calls.push(url); return diagnosis; },
     fmt: (value, digits) => value.toFixed(digits),
     esc: value => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;"),
-    caseName: () => "R4",
+    caseName: () => "Demo",
     openView: async (current, field) => { calls.push([current.study, field.key, field.kind]); return true; },
     openRun: async path => { calls.push(path); return true; },
   });
@@ -55,7 +55,7 @@ test("the diagnostic presents the original temperature limit and archived refere
   const { view, dialog, elements, opener, calls } = fixture();
   await view.show(model.case, model.study, opener);
   assert.equal(dialog.open, true);
-  assert.equal(calls[0], "/api/cht-diagnostics/step_820d5bf3d753/0a298fce6971");
+  assert.equal(calls[0], "/api/cht-diagnostics/step_0011223344ff/0011223344aa");
   assert.match(elements.description.textContent, /Baseline step 42 · Target missed in precheck · Workflow test/);
   assert.match(elements.metrics.innerHTML, /100\.00 °C.*233\.85 °C.*133\.85 K/);
   assert.match(elements["peak-source"].textContent, /Thego FEM · frozen OpenFOAM wall/);

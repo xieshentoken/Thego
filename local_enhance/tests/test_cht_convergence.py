@@ -88,10 +88,10 @@ def test_duct_inlet_rate_and_radiation_surroundings(tmp_path, radiation):
     state = {"air": "air", "farfield": "ductWall", "flow_ports": ["inlet", "outlet"],
              "inlet_area_m2": 1.584e-4, "materials": {"lid": {"epsilon": 0.12}}}
     settings = {"gravity": [0, 0, -9.81], "radiation": radiation, "ambient_K": 298.15,
-                "inlet_velocity_m_s": 3.048}
+                "inlet_velocity_m_s": 3.125}
     fluid(tmp_path, patches, state, settings)
     fields = tmp_path / "0/air"
-    assert "volumetricFlowRate 0.0004828032;" in (fields / "U").read_text()
+    assert "volumetricFlowRate 0.000495;" in (fields / "U").read_text()
     assert "outlet { type zeroGradient;" in (fields / "T").read_text()
     assert "outlet { type prghPressure;" in (fields / "p_rgh").read_text()
     assert (fields / "ductRoomT").is_file() == radiation

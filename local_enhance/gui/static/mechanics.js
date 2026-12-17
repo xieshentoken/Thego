@@ -1,5 +1,16 @@
 "use strict";
 window.ThegoMechanics = (() => {
+  // During an in-place update an older process may serve these static files.
+  const version = document.currentScript?.dataset.review;
+  let extended = false, iterative = false;
+  async function loadCards() {
+    const [list, support] = await Promise.all([
+      api(root + "/cards"), MechanicalReview.capabilities(version, api)
+    ]);
+    extended = support.review;
+    iterative = support.iterative;
+    return list;
+  }
   const open = document.getElementById("mechanics-open");
   const dialog = document.createElement("dialog");
   dialog.id = "tm";
@@ -83,7 +94,7 @@ window.ThegoMechanics = (() => {
   }
   const choices = (arr) => Object.fromEntries(arr.map((f) => [f, f]));
   const solids = () =>
-    Object.fromEntries(Object.entries(cfg.settings.materials).map(([k, m]) => [k, k + " · " + m.name]));
+    Object.fromEntries(Object.entries(cfg.settings.materials).map(([k, m]) => [k, k + " · " + (data?.materials?.[k]?.name || m.name)]));
   const pair = (...items) => '<div class="pair">' + items.join("") + "</div>";
   function start(title) {
     ++revision;
@@ -154,7 +165,7 @@ window.ThegoMechanics = (() => {
         ],
       };
     const base = { path: p.path, iteration: p.iteration, source: p.sources[0].value };
-    const [payload, list] = await Promise.all([post(root + "/setup", base), api(root + "/cards")]);
+    const [payload, list] = await Promise.all([post(root + "/setup", base), loadCards()]);
     if (rev !== revision) return;
     cards = list;
     data = payload;
@@ -211,6 +222,23 @@ window.ThegoMechanics = (() => {
     const pending = jobs.find((j) => j.case === data.case && ["running", "waiting"].includes(j.status));
     if (pending) watch(pending);
   }
+  const identity = () => ({path: cfg.path, source: cfg.source, iteration: cfg.iteration ?? null});
+  const pinned = () => extended ? {...cfg.settings, parent: identity()} : cfg.settings;
+  async function confirmEngineering(run) {
+    const before = JSON.stringify(cfg);
+    const rev = revision;
+    message("Checking saved load, contact, restraints and material ranges…");
+    const result = await post(root + "/engineering-review", {...cfg, settings:pinned()});
+    if (rev !== revision || before !== JSON.stringify(cfg)) throw Error("Inputs changed. Review again.");
+    const warning = result.no_strength.length ? result.no_strength.length + " solids without strength data." :
+      "Check that each failure criterion applies to this material.";
+    if (!run) {
+      message("Saved load, mounting and material checks passed. " + warning);
+      return;
+    }
+    if (window.confirm("Confirm material sources, reference temperature, contact and mounting for this run. " + warning))
+      return result.stamp;
+  }
   function controls() {
     message(
       cfg.settings.basis === "demo"
@@ -220,12 +248,17 @@ window.ThegoMechanics = (() => {
     el("buttons").innerHTML =
       button("load", "Load setup") + button("save", "Save setup") + button("run", "Run analysis", true);
     el("save").onclick = guard(async () => {
-      await post(root + "/" + data.case + "/library", cfg.settings);
-      message("Mechanical setup saved for this STEP case.");
+      const saved = await post(root + "/" + data.case + "/library", pinned());
+      message(saved.revision ? "Mechanical setup saved · " + saved.revision.slice(0,8) : "Mechanical setup saved.");
     });
     el("load").onclick = guard(async () => {
       const saved = await api(root + "/" + data.case + "/library");
+      if (saved.linear_solver === "iterative_cholesky" && (cfg.execution!=="local" || cfg.search.kind!=="saved"))
+        throw Error("Select local CPU and Saved thermal field to load this iterative setup.");
       if (saved.mesh !== data.mesh) throw Error("The saved faces belong to another mesh.");
+      if (saved.parent && Object.entries(identity()).some(([k,v])=>saved.parent[k]!==v))
+        throw Error("This setup belongs to another thermal parent. Use matching history.");
+      if (extended && !saved.parent && !window.confirm("Legacy setup has no thermal parent. Review before using these inputs?")) return;
       cfg.settings = saved;
       sourceMode = "custom";
       selectedCard = "";
@@ -238,7 +271,9 @@ window.ThegoMechanics = (() => {
       el("run").disabled = true;
       const rev = revision;
       try {
-        const job = await post(root + "/jobs", cfg);
+        const review_stamp = extended && cfg.settings.basis === "engineering" ? await confirmEngineering(true) : undefined;
+        if (extended && cfg.settings.basis === "engineering" && !review_stamp) { el("run").disabled=false; return; }
+        const job = await post(root + "/jobs", {...cfg, settings:pinned(), review_stamp});
         if (rev === revision) watch(job);
       } catch (e) {
         if (el("run")) el("run").disabled = false;
@@ -334,19 +369,30 @@ window.ThegoMechanics = (() => {
         ),
         input("CPU threads", cfg, "cores"),
       ) +
+      (iterative && local && saved ? select("Linear solver", "linear_solver",
+        {default:"CalculiX default",iterative_cholesky:"Iterative Cholesky · linear only · 90 min limit"},
+        cfg.settings.linear_solver || "default") +
+        (cfg.settings.linear_solver==="iterative_cholesky" ?
+          '<p class="caution">Up to 10,000 nodes the direct result is retained for accuracy. Larger meshes use iterative sensitivity analysis only.</p>' : "") : "") +
       (!local
         ? input("Named Colab session", cfg, "session", "text") +
           '<p class="caution">Use a signed-in CPU session with ccx installed. The generated input deck includes mesh, materials and loads.</p>'
         : "");
+    if (el("linear_solver")) bind(cfg.settings, "linear_solver", study);
     bind(cfg, "source execution", () => {
+      if (cfg.execution !== "local") delete cfg.settings.linear_solver;
       s.kind = "saved";
       s.verify = false;
       study();
     });
     bind(cfg, "cores session");
     bind(cfg.settings, "basis", controls);
-    bind(cfg.settings, "reference_K");
+    bind(cfg.settings, "reference_K", () => {
+      if (Object.values(cfg.settings.materials).some(m => m.converted_reference_K != null && m.converted_reference_K !== cfg.settings.reference_K))
+        message("Stress-free temperature changed. Reload STEP materials and choose how to handle frozen CTE.");
+    });
     bind(s, "kind", () => {
+      if (s.kind !== "saved") delete cfg.settings.linear_solver;
       s.verify = false;
       study();
     });
@@ -366,7 +412,7 @@ window.ThegoMechanics = (() => {
   document.getElementById("lib-mechanical").onclick = guard(async () => {
     const rev = start("Mechanical cards");
     dialog.classList.add("cards");
-    const list = await api(root + "/cards");
+    const list = await loadCards();
     if (rev !== revision) return;
     cards = list;
     solid = "1";
@@ -375,28 +421,69 @@ window.ThegoMechanics = (() => {
     message("Assign a saved revision from Thermal stress → Materials.");
     materials();
   });
+  async function reviewParts(exact) {
+    const rev = revision, before = JSON.stringify(cfg);
+    const current = () => rev === revision && JSON.stringify(cfg) === before;
+    if (exact && cfg.search.kind !== "saved") throw Error("Choose Saved thermal field for an exact load check.");
+    const button = el(exact ? "range" : "check");
+    button.disabled = true;
+    message(exact ? "Reading the saved thermal field and checking each solid…" : "Reading materials and history…");
+    try {
+      const report = await post(root + "/material-review", {...identity(),mesh:data.mesh,
+        materials:cfg.settings.materials,reference_K:cfg.settings.reference_K,exact,
+        frozen_cte:el("freeze-cte").value});
+      if (!current()) return;
+      message("Review the selected thermal parent before saving.");
+      MechanicalReview.show({report,cards,cfg,current,exact,apply(settings) {
+        if (settings.linear_solver==="iterative_cholesky") cfg.execution="local";
+        cfg.settings = settings;
+        selectedCard = "";
+        selected = settings.supports[0]?.face || null;
+        sourceMode = "custom";
+        tools();tab("Materials");controls();
+        message("Draft updated · "+settings.reference_K+" K. Save setup to keep this revision.");
+      }});
+    } finally { button.disabled=false; }
+  }
   function materials() {
     const m = cfg.settings.materials[solid];
     const advanced=m.norton?"norton":m.orthotropic?"orthotropic":"standard";
-    const extras=advanced==="orthotropic"?["E2_GPa","E3_GPa","nu13","nu23","G12_GPa","G13_GPa","G23_GPa"]:advanced==="norton"?["A","n"]:[];
+    const extras=advanced==="orthotropic"?["E2_GPa","E3_GPa","nu13","nu23","G12_GPa","G13_GPa","G23_GPa",...(extended ? ["cte2_ppm","cte3_ppm"] : [])]:advanced==="norton"?["A","n"]:[];
     const cols = MechanicalMaterials.columns;
     const mode = data ? sourceMode : "library";
+    const modesAtT = ["E_GPa","nu","cte_ppm"].filter(key => {
+      const values = new Map();
+      return m.rows.some(row => {
+        if (values.has(row.fraction)) return row[key] !== values.get(row.fraction);
+        values.set(row.fraction, row[key]);
+        return false;
+      });
+    });
     const showPlastic = m.plastic.length || m.hardening_T?.length;
     panel.innerHTML =
       (data ? '<div class="tm-part">' + select("Part", "solid", solids(), solid)
         + (cfg.settings.basis === "demo" ? '<span class="badge">Demo</span>' : "") + "</div>" : "") +
+      (extended && data ? '<div class="bar">'+button("check","Check completeness")+button("range","Validate load")+
+        (cfg.settings.basis==="engineering"?button("validate","Engineering review"):"")+'</div>' : "") +
+      (m.quality==="estimate" ? '<p class="caution">Estimate · for sensitivity studies only.</p>' : "") +
       MechanicalMaterials.source({inStudy: !!data, cards, select, button, selected: selectedCard, mode}) +
       '<h3 class="tm-property-heading">Mechanical properties</h3>' +
       select("Constitutive model","constitutive",{standard:"Isotropic · optional plasticity",orthotropic:"Orthotropic · global XYZ",norton:"Norton · 1 s hold"},advanced) +
-      (advanced==="orthotropic"?"<p>Rows specify E1 and ν12. Enter the remaining global-axis properties below. CTE is isotropic.</p>":
+      (advanced==="orthotropic"?"<p>Rows specify E1 and ν12. Enter the remaining global-axis properties below. Optional α2 and α3 (ppm/K) use the fixed global axes. Leave both blank for isotropic CTE.</p>":
        advanced==="norton"?"<p>A in MPa⁻ⁿ s⁻¹, n ≥ 1. One 1 s hold, no contact or plasticity. Local saved design only.</p>":"")+
       (extras.length ? '<div class="pair">' + extras.map(k=>input(k,m[advanced],k)).join("") + "</div>" : "") +
+      (m.cte_conversion ? '<p class="caption">'+esc(m.cte_conversion)+'</p>' : "") +
+      (extended && data && modesAtT.length && new Set(m.rows.map(r=>r.K)).size>1 ?
+        '<div class="bar tm-freeze"><small>Vary with T</small>'+
+        modesAtT.map(k=>'<label><input type="checkbox" checked id="tm-vary-'+k+'">'+cols[k]+'</label>').join("")+
+        input("Freeze others at K",{at:cfg.settings.reference_K},"at")+button("freeze","Apply modes")+'</div>' : "") +
       MechanicalMaterials.table(m.rows, esc) +
       '<div class="bar">' + button("add", "Add property row") +
       '<span tabindex="0" title="One row per fraction and temperature. A single temperature applies to all loads." aria-label="A single temperature applies to all loads.">ⓘ</span></div>' +
       '<details class="tm-section" id="tm-advanced"' + (showPlastic || m.strength_MPa != null ? " open" : "") +
       '><summary>Advanced properties</summary><div class="stack">' +
-      input("Strength (MPa, optional)", m, "strength_MPa") +
+      input("von Mises limit (MPa, optional)", m, "strength_MPa") +
+      '<div id="tm-limits" class="stack"></div>' +
       (advanced==="norton" && !showPlastic ? "" :
       "<strong>Plastic hardening</strong>" +
       (m.hardening_T?.length ? "<p>" + m.hardening_T.length + " temperature-dependent hardening points · edit in the material library</p>" : "") +
@@ -409,9 +496,32 @@ window.ThegoMechanics = (() => {
       button("plastic", "Add yield point")) +
       '</div></details><details class="tm-section" id="tm-revision"' + (!data ? " open" : "") + '>' +
       '<summary>Source &amp; revision</summary><div class="stack">' + input("Material", m, "name", "text") +
-      input("Source / revision", m, "source", "text") + '</div></details>' +
-      '<div class="bar">' + button("save-card", "Save as revision") + "</div>";
+      input("Source / revision", m, "source", "text") +
+      (m.revision ? "<small>Based on "+esc(m.revision)+"</small>" : "")+
+      (m.property_sources ? "<pre>"+esc(JSON.stringify(m.property_sources,null,2))+"</pre>" : "")+ '</div></details>' +
+      '<div class="bar">' + button("save-card", "Save as revision") +
+        (data && extended ? button("new-card","New custom material") : "") + "</div>";
 
+    if (extended) MechanicalReview.limits(el("limits"),m);
+    if (extended && data) {
+      el("new-card").onclick = () => {
+        if (!window.confirm("Clear this solid’s material in the draft and enter new sourced values?")) return;
+        cfg.settings.materials[solid]={name:"",source:"",rows:[{fraction:0,K:cfg.settings.reference_K}],plastic:[]};
+        sourceMode="custom";selectedCard="";materials();el("revision").open=true;el("name").focus();
+      };
+      el("check").onclick = guard(()=>reviewParts(false));
+      el("range").onclick = guard(()=>reviewParts(true));
+      if (el("validate")) el("validate").onclick = guard(()=>confirmEngineering(false));
+      if (el("freeze")) el("freeze").onclick = guard(async()=>{
+        const varying = modesAtT.filter(k=>el("vary-"+k).checked);
+        const before=JSON.stringify(cfg), rev=revision, tag=solid;
+        const next=await post(root+"/select-properties",{material:m,varying,at_K:el("at").valueAsNumber,
+          reference_K:cfg.settings.reference_K});
+        if (rev!==revision || tag!==solid || before!==JSON.stringify(cfg)) return;
+        cfg.settings.materials[tag]=next;
+        materials();message("Updated this solid only. Reassign the original card to restore frozen columns.");
+      });
+    }
     const modes = panel.querySelectorAll("[data-source]");
     for (const control of modes) {
       control.onclick = () => {
@@ -427,13 +537,18 @@ window.ThegoMechanics = (() => {
       el("apply-card").disabled = !selectedCard;
     };
     el("card").onchange();
+    const policy = () => "&frozen_cte=" + encodeURIComponent(el("freeze-cte").value);
     if (data) {
-      el("from-step").insertAdjacentHTML("beforeend",button("step-all","Review all parts"));
+      el("from-step").insertAdjacentHTML("beforeend",
+        select("Frozen CTE on next STEP import", "freeze-cte", {
+          rebase:"Rebase to stress-free T, then freeze", keep:"Keep original value · constant approximation"
+        }, "rebase") + button("step-all","Review all parts"));
+
       el("step-all").onclick=guard(async()=>{
         const rev=revision, ref=cfg.settings.reference_K, original=JSON.stringify(cfg.settings.materials);
         const current=()=>rev===revision && cfg?.settings.reference_K===ref &&
           original===JSON.stringify(cfg.settings.materials) && dialog.open;
-        const result=await api(root+"/"+encodeURIComponent(data.case)+"/step-materials?reference_K="+encodeURIComponent(ref));
+        const result=await api(root+"/"+encodeURIComponent(data.case)+"/step-materials?reference_K="+encodeURIComponent(ref)+policy());
         if(!current())return;
         const review=MaterialMatrix.dialog("Saved STEP properties · "+ref+" K","tm-batch");
         const list=MaterialMatrix.el("div","","lib-scroll"),table=document.createElement("table");
@@ -456,6 +571,7 @@ window.ThegoMechanics = (() => {
           const planned=line.insertCell();
           if(next){
             planned.textContent=next.name+" · "+next.rows.length+" rows"+(next.composite_max!=null?" · Estimate":"");
+            if (next.cte_conversion) planned.textContent += " · "+next.cte_conversion;
             planned.title=next.source;
           }else planned.textContent=(result.skipped[id]||"Unavailable").replace("Select STEP properties: ","Needs ");
         }
@@ -477,10 +593,10 @@ window.ThegoMechanics = (() => {
     }
     if (data) el("step-card").onclick = guard(async()=>{
       const rev=revision, id=solid, ref=cfg.settings.reference_K;
-      const card=await api(root+"/"+encodeURIComponent(data.case)+"/step-material/"+id+"?reference_K="+encodeURIComponent(ref));
+      const card=await api(root+"/"+encodeURIComponent(data.case)+"/step-material/"+id+"?reference_K="+encodeURIComponent(ref)+policy());
       if(rev!==revision || solid!==id || ref!==cfg.settings.reference_K) return;
       if(!window.confirm("Replace mechanical values on solid "+id+" with "+card.name+" from the saved STEP setup? "+
-        card.rows.length+" rows · secant CTE at "+ref+" K."))return;
+        card.rows.length+" rows · secant CTE at "+ref+" K. "+(card.cte_conversion || "")))return;
       cfg.settings.materials[id]=card;
       selectedCard = "";
       materials();tools();
@@ -489,7 +605,7 @@ window.ThegoMechanics = (() => {
     el("apply-card").onclick = () => {
       const card = cards[el("card").value];
       if (!card) return message("Choose a card first.", true);
-      cfg.settings.materials[solid] = structuredClone(card);
+      cfg.settings.materials[solid] = extended ? {...structuredClone(card),revision:el("card").value} : structuredClone(card);
       materials();
       if (data) tools();
       message(
@@ -781,6 +897,10 @@ window.ThegoMechanics = (() => {
               ]),
             )
           : "") +
+        (r.engine?.qualification ? '<p class="caution">'+esc(r.engine.qualification)+'</p>' : "") +
+        (Object.keys(m.strength_checks||{}).length ? '<details><summary>Strength ratios · final load</summary><pre>'+
+          esc(JSON.stringify(m.strength_checks,null,2))+'</pre></details>' :
+          '<p class="caution">No material-specific strength checks. Stress alone does not establish a safety margin.</p>') +
         `<details><summary>Inputs, checks and search history</summary><pre>${esc(JSON.stringify({ settings: cfg.settings, study: cfg.search, search: r.search, ratios: m.strength_ratios }, null, 2))}</pre></details>`;
     };
     const compare = () => {

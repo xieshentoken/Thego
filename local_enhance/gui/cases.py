@@ -46,10 +46,6 @@ def atomic_json(path: Path, value: dict) -> None:
             temp.unlink(missing_ok=True)
 
 
-def move_to_case_trash(root: Path, case: str) -> None:
-    ProjectStore(root).trash_case(case)
-
-
 def require_workbench_origin(request: Request) -> None:
     if request.headers.get("origin") not in (None, str(request.base_url).rstrip("/")):
         raise HTTPException(403, "This action must come from the workbench origin.")
@@ -59,7 +55,7 @@ class RenameCase(BaseModel):
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
 
-def create_case_router(root: Callable[[], Path], remove: Callable[[str], None]) -> APIRouter:
+def create_case_router(root: Callable[[], Path], remove: Callable[[str], dict]) -> APIRouter:
     router = APIRouter(prefix="/api/cases")
 
     @router.get("")
@@ -105,7 +101,6 @@ def create_case_router(root: Callable[[], Path], remove: Callable[[str], None]) 
     @router.delete("/{case}")
     def delete_case(case: str, request: Request) -> dict:
         require_workbench_origin(request)
-        remove(case)
-        return {"case": case}
+        return remove(case)
 
     return router

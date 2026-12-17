@@ -3,49 +3,43 @@
 import hashlib
 import json
 import re
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from optimizer.cht.binding import digest
 from optimizer.cht.shared_mesh import require
 from optimizer.cht.solver import Cancelled
+from optimizer.colab_packet import join, part_name, split, validate_parts
+from optimizer.mechanics.cloud_worker import OUTPUT
 
 from .colab_transport import ColabTransport, ConnectionLost
 
-OUTPUT = ("solve.frd", "solve.dat", "solve.sta", "solve.log")
 
-# Executed as a detached child in the selected VM. A create-exclusive receipt
-# prevents rerunning a submission after a lost response.
-WORKER = """
-from pathlib import Path
-import hashlib,json,os,subprocess,time,zipfile
-def publish(value):
- p=Path("progress.tmp")
- p.write_text(json.dumps(value))
- p.replace("progress.json")
-def sha(path):
- return hashlib.sha256(Path(path).read_bytes()).hexdigest()
-try:
- manifest=json.loads(Path("owner.json").read_text())
- assert sha("solve.inp")==manifest["identity"]["deck"]
- env=dict(os.environ,OMP_NUM_THREADS=str(manifest["identity"]["cores"]),OPENBLAS_NUM_THREADS="1")
- with open("solve.log","wb") as log:
-  proc=subprocess.Popen(["ccx","-i","solve"],stdout=log,stderr=subprocess.STDOUT,env=env)
-  start=time.monotonic()
-  while proc.poll() is None:
-   if Path("cancel").exists() or time.monotonic()-start>1800:
-    proc.kill()
-    proc.wait()
-    raise RuntimeError("Cancelled or timed out")
-   time.sleep(.5)
- assert proc.returncode==0 and b"Job finished" in Path("solve.log").read_bytes()
- files=["solve.frd","solve.dat","solve.sta","solve.log"]
- with zipfile.ZipFile("result.tmp","w",zipfile.ZIP_DEFLATED) as z:
-  for f in files: z.write(f)
- Path("result.tmp").replace("result.zip")
- publish(dict(state="done",owner=manifest,sha=sha("result.zip"),files={f:sha(f) for f in files}))
-except Exception as exc:
- publish(dict(state="failed",error=type(exc).__name__))
-"""
+def worker_archive(path):
+    source = Path(__file__).resolve().parents[1] / "optimizer"
+    with ZipFile(path, "w", ZIP_DEFLATED) as archive:
+        archive.writestr("optimizer/__init__.py", "")
+        archive.write(source / "mechanics/cloud_worker.py", "__main__.py")
+        for module in ("linux_runtime.py", "colab_packet.py"):
+            archive.write(source / module, "optimizer/" + module)
+
+
+def download(folder, transport, result, cancel):
+    if "transfer" not in result:  # Reconnect to workers submitted by an earlier release.
+        transport.download("result.zip", folder / "result.zip")
+        return
+    bundle = result["transfer"]
+    with TemporaryDirectory(dir=folder) as temporary:
+        tmp = Path(temporary)
+        for i, _ in enumerate(validate_parts(bundle)):
+            if cancel.is_set():
+                raise Cancelled("Download cancelled")
+            name = part_name("result", i)
+            transport.download(name, tmp / name)
+        join(tmp, "result", bundle, tmp / "result.zip")
+        (tmp / "result.zip").replace(folder / "result.zip")
 
 
 def unpack(folder, saved, result):
@@ -55,14 +49,18 @@ def unpack(folder, saved, result):
     )
     with ZipFile(folder / "result.zip") as z:
         require(
-            sorted(z.namelist()) == sorted(OUTPUT) and sum(i.file_size for i in z.infolist()) <= 512 * 1024**2,
+            sorted(z.namelist()) == sorted(OUTPUT) and sum(i.file_size for i in z.infolist()) <= 4 * 1024**3,
             "Unexpected cloud package.",
         )
         for name in OUTPUT:
             require(not (folder / name).is_symlink(), "Unsafe cloud output path.")
-            data = z.read(name)
-            require(hashlib.sha256(data).hexdigest() == result["files"][name], "Cloud output hash mismatch.")
-            (folder / name).write_bytes(data)
+            with z.open(name) as stream:
+                require(
+                    hashlib.file_digest(stream, "sha256").hexdigest() == result["files"][name],
+                    "Cloud output hash mismatch.",
+                )
+        for name in OUTPUT:
+            z.extract(name, folder)
 
 
 def execute(folder, session, identity, cancel, progress):
@@ -81,7 +79,7 @@ def execute(folder, session, identity, cancel, progress):
             timeout=55,
             code=f"from pathlib import Path\nimport json, subprocess, sys\nroot=Path({remote!r})\n" + code,
         )
-        payload = next((l[5:] for l in reply.splitlines() if l.startswith("CCXR ")), None)
+        payload = next((line[5:] for line in reply.splitlines() if line.startswith("CCXR ")), None)
         if payload is None:
             raise ConnectionLost("No response from the selected Colab session.")
         return json.loads(payload)
@@ -104,25 +102,46 @@ print("CCXR "+json.dumps(dict(started=(root/"started").exists(),cpus=os.cpu_coun
 """)
     require("Version" in probe["version"], "Install calculix-ccx in the selected Colab runtime.")
     require(identity["cores"] <= probe["cpus"], "Choose fewer Colab CPU threads.")
-    if not probe["started"] and not cancel.is_set():
+    if not probe["started"] and cancel.is_set():
+        raise Cancelled("Cancelled before upload")
+    if not probe["started"]:
         progress("Uploading the checked structural input")
         with ZipFile(folder / "input.zip", "w", ZIP_DEFLATED) as z:
             z.write(folder / "solve.inp", "solve.inp")
-        transport.upload(folder / "input.zip", "input.zip")
+        with TemporaryDirectory(dir=folder) as temporary:
+            tmp = Path(temporary)
+            worker_archive(tmp / "worker.zip")
+            program = digest(tmp / "worker.zip")
+            transport.upload(tmp / "worker.zip", "worker.zip")
+            packet = split(folder / "input.zip", tmp, "input")
+            for i, _ in enumerate(validate_parts(packet)):
+                if cancel.is_set():
+                    raise Cancelled("Upload cancelled")
+                name = part_name("input", i)
+                transport.upload(tmp / name, name)
         command(f"""
 import zipfile,hashlib
+if hashlib.sha256((root/"worker.zip").read_bytes()).hexdigest()!={program!r}:
+ raise ValueError("Unexpected worker")
+packet={packet!r}
+with (root/"input.zip").open("wb") as payload:
+ for i,part in enumerate(packet["parts"]):
+  block=(root/("input.part-%04d"%i)).read_bytes()
+  if len(block)!=part["bytes"] or hashlib.sha256(block).hexdigest()!=part["sha256"]:
+   raise ValueError("Unexpected deck chunk")
+  payload.write(block)
 with zipfile.ZipFile(root/"input.zip") as z:
  data=z.read("solve.inp")
-assert hashlib.sha256(data).hexdigest()=={identity["deck"]!r}
+if hashlib.sha256(data).hexdigest()!={identity["deck"]!r}: raise ValueError("Unexpected deck")
 with (root/"started").open("x") as f:
  (root/"solve.inp").write_bytes(data)
- p=subprocess.Popen([sys.executable,"-c",{WORKER!r}],cwd=root,stdin=subprocess.DEVNULL,
+ p=subprocess.Popen([sys.executable,"worker.zip"],cwd=root,stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
  f.write(str(p.pid))
 print("CCXR true")
 """)
     progress("Colab · " + probe["version"])
-    for poll in range(400):
+    for poll in range(1000):
         if cancel.wait(2):
             command('(root/"cancel").touch()\nprint("CCXR true")')
             raise Cancelled("Cloud cancellation requested.")
@@ -138,8 +157,14 @@ print("CCXR true")
         if result.get("state") == "done":
             progress("Checking returned solver files")
             if not (folder / "result.zip").is_file() or digest(folder / "result.zip") != result["sha"]:
-                transport.download("result.zip", folder / "result.zip")
+                download(folder, transport, result, cancel)
             unpack(folder, saved, result)
             (folder / "receipt.json").write_text(json.dumps(result))
-            return {"version": probe["version"], "threads": identity["cores"], "execution": "colab"}
+            perf = result.get("performance", {})
+            return {
+                "version": perf.get("version") or probe["version"],
+                "threads": identity["cores"],
+                "execution": "colab",
+                "performance": perf,
+            }
     raise ConnectionLost("Cloud time limit. Reconnect to inspect this same job.")

@@ -65,7 +65,7 @@ def test_project_storage_round_trip_preserves_case_identity(client, tmp_path):
     assert alias.resolve() == (tmp_path / "projects/Cold Plate/cases/coarse").resolve()
     assert summary.read_bytes() == original
 
-    with TestClient(server.app) as restarted:
+    with TestClient(server.app, base_url="http://127.0.0.1:8766", headers={"Origin": "http://127.0.0.1:8766"}) as restarted:
         assert restarted.get("/api/runs").json() == [row]
         opened = restarted.post("/api/runs/open", json={"path": row["path"]})
         assert opened.status_code == 200, opened.text
@@ -83,7 +83,7 @@ def test_project_storage_round_trip_preserves_case_identity(client, tmp_path):
         assert restarted.delete("/api/cases/coarse").status_code == 200
 
     assert not alias.is_symlink()
-    [trashed] = (tmp_path / ".case-trash").iterdir()
+    [trashed] = (tmp_path / "MockTrash").glob("*/Case")
     assert (trashed / "config.json").is_file()
     assert ProjectStore(tmp_path).list()[0]["cases"] == []
 
@@ -127,7 +127,7 @@ def test_pending_moves_recover_after_directory_move(client, tmp_path, monkeypatc
         assert assign(client, project).status_code == 409
     assert (tmp_path / "projects" / TRANSACTION).is_file()
     assert client.get("/api/cases").status_code == 409
-    with TestClient(server.app) as restarted:
+    with TestClient(server.app, base_url="http://127.0.0.1:8766", headers={"Origin": "http://127.0.0.1:8766"}) as restarted:
         assert restarted.get("/api/cases/coarse").json()["project_id"] == project["id"]
     assert (source / "config.json").read_bytes() == original
     assert not (tmp_path / "projects" / TRANSACTION).exists()

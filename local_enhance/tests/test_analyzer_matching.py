@@ -326,7 +326,7 @@ def test_section_match_preserves_reference_edge_ids_and_delta():
 
 def test_section_treats_a_nearly_coplanar_vertex_once_at_mapping_resolution():
     # A CAD node less than 1e-8 mm from the cut produced two near-coincident
-    # edge samples in the mid-plane of N001-RX EIC_B.
+    # edge samples in the mid-plane of example assembly chip B.
     points = np.array([[0.0, 0.0, -1e-10], [1.0, 0.0, 1.0], [0.0, 1.0, 1.0], [0.0, 0.0, -1.0]])
     a = replace(tetra(), points=points, xyz=points)
     info, plots = service.calculate(

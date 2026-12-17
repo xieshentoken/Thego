@@ -47,6 +47,7 @@ def solid_step(tmp_path, overlap=False):
 
 
 def test_geometry(tmp_path):
+    pytest.importorskip("gmsh")
     from optimizer.cht.cfd_geometry import inspect
     path, metadata = solid_step(tmp_path)
     surface = inspect(path, metadata)
@@ -167,6 +168,7 @@ def duct_step(tmp_path):
 
 
 def test_extract_channel(tmp_path):
+    pytest.importorskip("gmsh")
     from optimizer.cht.cfd_geometry import inspect
     from optimizer.cht.liquid_input import stage_config
     import gmsh
@@ -198,6 +200,7 @@ from .test_gui_server import client  # noqa: F401
 
 
 def test_new_setup_cannot_start_from_stale_review(client, tmp_path):
+    pytest.importorskip("gmsh")
     from gui.cases import atomic_json
     source, _ = solid_step(tmp_path)
     case = client.post("/api/cad/import", files={"file": ("Plate.step", source.read_bytes())}).json()["case"]

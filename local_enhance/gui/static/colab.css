@@ -48,3 +48,17 @@
 .colab-progress[open] summary { padding-right: calc(var(--control-h) + var(--space-2)); }
 .colab-progress[open] ~ #colab-settings-btn { grid-column: 2; grid-row: 1; z-index: 1; }
 .colab-progress li, .colab-progress summary { overflow-wrap: anywhere; }
+.cloud-options summary { color:var(--ink-2); font-size:var(--fs-sm); }
+.colab-run-row .rb-label { white-space:nowrap; }
+
+.colab-actions [hidden], .colab-progress [hidden] { display: none; }
+#colab-resume-row:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block: var(--space-2);
+}
+#colab-resume-row label { display: flex; align-items: center; gap: var(--space-1); font-size: var(--fs-sm); }
+#colab-resume-hours { width: 5rem; }
+#colab-resume { flex: 1; justify-content: center; }

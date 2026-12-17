@@ -216,6 +216,10 @@ class ProjectStore:
             except OSError as exc:
                 raise HTTPException(409, "The project files could not be updated. Recover pending changes and retry.") from exc
 
+    def migration_lock(self):
+        """Exclude CLI jobs and project edits for the duration of a data copy."""
+        return self._file_lock(fcntl.LOCK_EX)
+
     @contextmanager
     def cli_case(self, case: str):
         with self._file_lock(fcntl.LOCK_SH):
@@ -320,21 +324,31 @@ class ProjectStore:
             except OSError as exc:
                 raise HTTPException(409, "Could not publish the imported case.") from exc
 
-    def trash_case(self, case: str) -> None:
-        with self._edit():
-            records = self._catalog()
-            folder, owner = self._member(case, records)
-            self.writable(owner)
-            trash = self.root / ".case-trash"
-            trash.mkdir(mode=0o700, exist_ok=True)
-            if not _directory(trash):
-                raise HTTPException(409, "The case trash must be a directory.")
-            token = uuid.uuid4().hex
-            if owner is None:
-                self._move(folder, trash / f"{case}--{token}")
+    def trash_lock(self):
+        """Serialize file moves with project edits and CLI computations."""
+        return self._edit()
+
+    def trash_members(self, record, cases, *, whole, restore):
+        """Update generated aliases and membership while holding trash_lock."""
+        if not record:
+            return
+        name = record["name"]
+        if not whole:
+            path = self.projects / name / MANIFEST
+            current = _read(path)
+            if current["id"] != record["id"]:
+                raise HTTPException(409, "The original project changed.")
+            updated = [key for key in current["cases"] if key not in cases]
+            if restore:
+                for key in cases:
+                    updated.insert(record["cases"].index(key), key)
+            if updated != current["cases"]:
+                _write(path, {**current, "cases": updated})
+        for key in cases:
+            if restore:
+                self._alias(key, name)
             else:
-                record = self._get(records, owner)
-                self._commit({"op": "trash", "id": owner, "name": record["name"], "case": case, "token": token})
+                self._remove_alias(key, name)
 
     @staticmethod
     def _move(source: Path, dest: Path) -> None:

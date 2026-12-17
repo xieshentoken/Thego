@@ -34,7 +34,28 @@ def _rows(a):
     return x[np.lexsort(x.T)]
 
 
-def match(a, b):
+def verify_unique(coords, certificates=None):
+    # Only reuse the uniqueness check for exactly the same coordinates.
+    # All other matching rules, including incidence and support, still run.
+    certificate = None
+    if certificates is not None and len(coords) >= 40000:
+        from .disk_cache import fingerprint
+        certificate = fingerprint("unique-1e-8", coords)
+        if certificates.get(certificate) == (True, []):
+            return
+    tree = cKDTree(coords, balanced_tree=False, compact_nodes=False)
+    for i in range(0, len(coords), 262144):
+        dist, _ = tree.query(
+            coords[i : i + 262144], k=2, distance_upper_bound=1e-8,
+            workers=6 if len(coords) >= 200_000 else 1,
+        )
+        if np.isfinite(dist[:, 1]).any():
+            raise Mismatch("Ambiguous or duplicate sample coordinates.")
+    if certificate:
+        certificates.put(certificate, True)
+
+
+def match(a, b, *, certificates=None):
     if (a.location, a.unit, a.basis) != (b.location, b.unit, b.basis):
         raise Mismatch("Field location, unit or reference differs.")
     if (a.vectors is None) != (b.vectors is None) or a.vector_unit != b.vector_unit:
@@ -50,11 +71,7 @@ def match(a, b):
     )
     if same:
         for coords in (a.xyz,) if a.xyz is a.points else (a.xyz, a.points):
-            tree = cKDTree(coords)
-            for i in range(0, len(coords), 65536):
-                dist, _ = tree.query(coords[i : i + 65536], k=2, distance_upper_bound=1e-8)
-                if np.isfinite(dist[:, 1]).any():
-                    raise Mismatch("Ambiguous or duplicate sample coordinates.")
+            verify_unique(coords, certificates)
         order = np.arange(len(a.xyz))
         verts = np.arange(len(a.points))
     else:
@@ -192,4 +209,6 @@ def stats(f: Field):
             )
     if f.vectors is not None:
         d.update(maxVector=float(np.linalg.norm(f.vectors, axis=1).max()))
+    elif "glyph_MPa" in f.extras:
+        d.update(maxVector=float(f.extras["glyph_MPa"].max()))
     return d

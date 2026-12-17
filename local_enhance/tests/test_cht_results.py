@@ -61,7 +61,7 @@ def test_cht_assets_and_section_field_validation(client, monkeypatch):
 def test_checkpoint_fields_are_bound_to_study_stage_and_iteration(client, monkeypatch):
     case = server.ROOT / "cases/coarse"
     (case / "step.json").write_text(json.dumps({"sha256": "source-sha"}))
-    study = "0a298fce6971"
+    study = "0011223344aa"
     work = case / "cht-workflow"
     work.mkdir()
     (work / "current.json").write_text(json.dumps({"id": "b01234567890"}))

@@ -358,7 +358,45 @@ def _native_check(s, name, key, raw):
     return "no original hash · checked units, length and addressing"
 
 
-def _load(src, s, region, field):
+def read_native(path, count):
+    """Avoid a multi-million-line regex capture for standard ASCII lists."""
+    if count < 50000:
+        return read_field(path, count)
+    data = path.read_bytes()
+    prefix = data[:4096]
+    match = re.search(rb"\binternalField\s+nonuniform\s+List<(\w+)>\s+(\d+)\s*\(", prefix)
+    width = 3 if path.name == "U" else 1
+    if match and match[1] == (b"vector" if width == 3 else b"scalar"):
+        end = data.find(b";", match.end())
+        if end > 0 and data[end-3:end] == b"\n)\n":
+            header(prefix[:match.start()].decode(), path.name, path.parent.parent.name + "/" + path.parent.name)
+            require(int(match[2]) == count, "Incompatible field count.")
+            body = data[match.end():end-2]
+            if width == 3:
+                body = body.translate(bytes.maketrans(b"()", b"  "))
+            values = np.fromstring(body, sep=" ").reshape(count, width)
+            require(np.isfinite(values).all(), "Non-finite values in internalField.")
+            return values[:, 0] if width == 1 else values
+    return read_field(path, count)
+
+
+def temperature_extent(s, region):
+    kind, name = region.split(":")
+    require(name in s.counts and name in s.tags and "T" in _native_fields(s, name), "No native T.")
+    require(kind == ("fluid" if s.is_fluid(name) else "solid"), "Wrong region kind.")
+    values = read_native(s.raw(name, "T"), s.counts[name])
+    _native_check(s, name, "T", values)
+    s.groups(name)
+    points = mesh_list(s.files(name)["points"]) * 1000
+    require(points.shape[1] == 3 and np.isfinite(points).all(), "Invalid vertices.")
+    return {
+        "unit": "K",
+        "stats": {"min": float(values.min()), "max": float(values.max()), "maxVector": 0.0},
+        "box": {"lo": points.min(axis=0).tolist(), "hi": points.max(axis=0).tolist(), "maxMotion": 0.0},
+    }
+
+
+def _load(src, s, region, field, reuse=None):
     if region.startswith("wall:"):
         name = region.split(":", 1)[1]
         require(
@@ -387,9 +425,12 @@ def _load(src, s, region, field):
     else:
         require(not others and kind == ("fluid" if s.is_fluid(name) else "solid"), "Wrong region kind.")
         if native:
-            raw = read_field(s.raw(name, key), s.counts[name])
+            def cached(part, loader):
+                return reuse(part, loader) if reuse else loader()
+
+            raw = cached(("raw", key), lambda: read_native(s.raw(name, key), s.counts[name]))
             origin = _native_check(s, name, key, raw)
-            m = native_mesh(s.files(name), s.groups(name), s.counts[name])
+            m = cached("mesh", lambda: native_mesh(s.files(name), s.groups(name), s.counts[name]))
             note = "Native OpenFOAM internalField · zero-based region cells · " + origin
         else:
             m, raw, bits = read_vtu(s.vtu(name), s.visual[name], key)
@@ -430,9 +471,9 @@ def _load(src, s, region, field):
     return Field(xyz, values, FIELDS[field][1], location, note=note + ".", **options)
 
 
-def load(src, region, field, side=0):
+def load(src, region, field, side=0, *, reuse=None):
     try:
         require(side == 0, "Select the named patch for the other side.")
-        return _load(src, Source(src), region, field).validate()
+        return _load(src, Source(src), region, field, reuse).validate()
     except ERRORS as exc:
         raise ValueError(f"OpenFOAM {region}/{field} · {exc}") from exc

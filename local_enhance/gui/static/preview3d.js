@@ -28,6 +28,7 @@ const Preview3D = (() => {
       const front = rotation(1, 0, 0, -Math.PI / 2);
       this.orientation = {
         top: [0, 0, 0, 1],
+        bottom: [1, 0, 0, 0], // Half turn about X. Look from −Z with +X still to the right.
         front,
         side: multiply(front, rotation(0, 0, 1, -Math.PI / 2)),
       }[view];

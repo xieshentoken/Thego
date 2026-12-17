@@ -101,8 +101,11 @@ def operation(request):
         raise HTTPException(422, f"Storage operation failed. {exc}") from exc
 
 
-def router(get_root, run_lock, protect):
+def router(get_root, run_lock, protect, control=None):
     api = APIRouter(prefix="/api/storage")
+
+    if control:
+        control.routes(api, get_root, run_lock, operation)
 
     def idle(root, pid):
         store = ProjectStore(root)

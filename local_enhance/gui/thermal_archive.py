@@ -1,7 +1,9 @@
 """Lossless checkpoint projection, independent of OpenFOAM time and processor trees."""
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 from pathlib import Path
 import tempfile
 from zipfile import ZipFile
@@ -15,6 +17,28 @@ from optimizer.engineering_ccx import structural_snapshot
 from .projects import _write
 
 PACKAGE = "transfer-v1"
+
+
+def relocated_summary(files, path, expected, current):
+    """Accept only byte-reversible output path relocation. Never open the old paths."""
+    if path != getattr(files, "summary_path", None) or not re.fullmatch("[a-f0-9]{64}", expected):
+        return False
+    root = next((p for p in files.case.parents if (p / ".thego-data.json").is_file()), None)
+    if root is None:
+        return False
+    proof = root / "plugin/data/thermal_relocations" / (expected + ".json")
+    if not proof.is_file() or proof.resolve() != proof:
+        return False
+    record = json.loads(proof.read_bytes())
+    prefix = record["original_prefix"]
+    if record["sha256"] != current or not prefix.endswith("/cases/" + files.case.name + "/"):
+        return False
+    doc = json.loads(path.read_bytes())
+    if not doc.get("files") or any(not isinstance(v, str) or Path(v).is_absolute()
+                                   or ".." in Path(v).parts for v in doc["files"].values()):
+        return False
+    doc["files"] = {k: prefix + v for k, v in doc["files"].items()}
+    return hashlib.sha256(json.dumps(doc, indent=2).encode()).hexdigest() == expected
 
 
 def load(files, work, binding, backend, fields, source, audit):
@@ -35,7 +59,10 @@ def load(files, work, binding, backend, fields, source, audit):
             continue
         if not p.exists() and not p.is_symlink() and key in record["workspace"] and (directory / "compact.json").is_file():
             continue
-        require(digest(files.track(p)) == expected, f"Archived thermal dependency changed: {p.name}")
+        files.track(p)
+        current = files.hashes[key]
+        require(current == expected or relocated_summary(files, p, expected, current),
+                f"Archived thermal dependency changed: {p.name}")
     path = files.track(directory / "solid.npz")
     require(digest(path) == record["sha256"], "Damaged thermal transfer data.")
     with ZipFile(path) as z:

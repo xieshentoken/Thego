@@ -933,3 +933,13 @@ dl.gloss dd { margin: 2px 0 0; font-size: var(--fs-sm); }
 .recipe-form [name=budget] { width:136px; }
 #recipe-reference, #recipe-studies [role=status] { margin:var(--space-3) 0 0; }
 #recipe-limits[data-warning=true], #branch-domain[data-warning=true] { color:var(--warn); }
+
+#run-provenance { width:min(600px, 92vw); max-height:84vh; overflow:auto; }
+#run-provenance dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:var(--space-3) var(--space-5); }
+#run-provenance dt { color:var(--ink-3); }
+#run-provenance dd { margin:0; overflow-wrap:anywhere; }
+#run-provenance pre { font:400 var(--fs-micro)/1.5 var(--font-mono); white-space:pre-wrap; overflow-wrap:anywhere; }
+#run-provenance summary, #recipe-studies-title, .cloud-options summary {
+  cursor:pointer; min-height:var(--control-h); align-content:center; font-weight:600;
+}
+#recipe-studies-title { font:600 var(--fs-h2)/var(--lh-h2) var(--font-serif); margin-bottom:var(--space-3); }

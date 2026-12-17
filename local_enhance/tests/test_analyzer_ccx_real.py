@@ -1,4 +1,4 @@
-"""Read-only regression against N001-RX. Supply a Thego analysis folder to opt in."""
+"""Read-only regression against example assembly. Supply a Thego analysis folder to opt in."""
 
 import os
 from pathlib import Path
@@ -8,25 +8,13 @@ import pytest
 
 from gui.analyzer import ccx
 
-HISTORICAL_B = {
-    "TIM1_A / RX_Lid_Cu": (4.95, 10.85, 16.73, 27.43),
-    "TIM1_A / EIC_A": (4.95, 11.20, 17.31, 27.72),
-    "TIM1_B / RX_Lid_Cu": (4.24, 8.17, 15.22, 27.26),
-    "TIM1_B / EIC_B": (4.24, 8.46, 13.89, 32.13),
-}
-# Independent pure copper DAT / input-deck recovery on the 177-step transfer.
-COPPER_A = {
-    "TIM1_A / RX_Lid_Cu": (1.29126, 10.76043, 19.23363, 23.83718),
-    "TIM1_A / EIC_A": (1.29126, 10.81417, 23.53719, 35.47368),
-    "TIM1_B / RX_Lid_Cu": (1.23023, 10.69351, 19.18119, 23.45637),
-    "TIM1_B / EIC_B": (1.23023, 10.74668, 23.98296, 37.79821),
-}
+from .analyzer_reference import reference
 
 
 @pytest.mark.parametrize("sample", ["THEGO_ANALYZER_CCX_SAMPLE", "THEGO_ANALYZER_CCX_A"])
-def test_n001_rx_bonded_interfaces(sample):
+def test_reference_bonded_interfaces(sample):
     if not os.environ.get(sample):
-        pytest.skip("Set " + sample + " to the local N001-RX analysis folder")
+        pytest.skip("Set " + sample + " to the local example assembly analysis folder")
     path = Path(os.environ[sample]).resolve(strict=True)
     src = dict(folder=path, case_dir=path.parents[1], stage="result", case=path.parents[1].name)
     info = ccx.describe(src)
@@ -35,7 +23,9 @@ def test_n001_rx_bonded_interfaces(sample):
     interfaces = {r["label"]: r for r in info["regions"] if r["kind"] == "interface"}
     nodes = faces = 0
     historical = sample == "THEGO_ANALYZER_CCX_SAMPLE"
-    for label, expected in (HISTORICAL_B if historical else COPPER_A).items():
+    expected_rows = reference("mechanical")["HISTORICAL_B" if historical else "COPPER_A"]
+    assert len(expected_rows) == 4
+    for label, expected in expected_rows.items():
         item = interfaces[label]
         assert item["coverage"] == 1
         q = ccx.load(src, item["id"], "normal").validate()

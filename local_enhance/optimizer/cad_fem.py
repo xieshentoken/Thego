@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 from pathlib import Path
+import sys
 
 import numpy as np
 import scipy.sparse as sp
@@ -39,6 +41,23 @@ from .vtk_export import write_vtk_grid
 
 log = logging.getLogger("optimizer")
 ASPECT_WARN = 30.0
+
+
+def _steady_factor(matrix):
+    """Choose the platform solver only for steady linear CHT systems."""
+    mode = os.getenv("THEGO_STEADY_CHOLESKY", "auto")
+    if sys.platform == "darwin" and mode in ("auto", "1"):
+        from .apple_cholesky import Cholesky
+        try:
+            return Cholesky(matrix)
+        except OSError as exc:
+            if mode == "1":
+                raise
+            log.warning("Accelerate wrapper unavailable, using SuperLU: %s", exc)
+    if sys.platform == "linux" and mode in ("auto", "1"):
+        from .linux_fem import steady_factor
+        return steady_factor(matrix)
+    return splu(matrix)
 
 
 def tetra_aspect(points: np.ndarray, cells: np.ndarray, volume: np.ndarray) -> np.ndarray:
@@ -321,7 +340,10 @@ class CadBackend(Backend):
                 R = R + (H - H_prev) / dt
                 J = (J + sp.diags(C / dt)).tocsc()
             self.n_factorizations += 1
-            factor = splu(J)
+            if cap is None and self.linear and hasattr(self, "recipe_binding"):
+                factor = _steady_factor(J)
+            else:
+                factor = splu(J)
             delta = factor.solve(-R)
             T = T + delta
             if not np.all(np.isfinite(T)):

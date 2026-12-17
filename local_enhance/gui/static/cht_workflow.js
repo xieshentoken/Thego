@@ -47,7 +47,7 @@ const ChtWorkflow = (() => {
     const sharedGrid = () => ["shared-tet","standalone-block"].includes(state?.binding?.mesh_kind);
     const standalone = () => state?.binding?.study_type === "standalone";
     const button = stage => controls.querySelector('[data-cht-stage="' + stage + '"]');
-    const done = stage => state?.stages?.[stage]?.status === "done";
+    const done = stage => state?.stages?.[stage]?.status === "done" || (stage === "baseline" && state?.manual_drift);
     const prerequisite = stage => stage.startsWith("verify-") ? stage.slice(7) : "baseline";
     const runningStage = status => Object.keys(status.stages ?? {}).find(key => status.stages[key].status === "running");
     const formatTask = ({ stage, iteration }) => {
@@ -263,8 +263,10 @@ const ChtWorkflow = (() => {
       cancel.hidden = !state?.busy;
       summaryState.hidden = !state;
       const baseline = state?.stages?.baseline?.status;
+      find("cht-review-drift").hidden = !state?.reviewable || state.manual_drift || busy;
       const allDone = bound && stages.every(([stage]) => done(stage));
       summaryState.textContent = state?.busy ? "Running" : allDone ? "Complete" :
+        state?.manual_drift ? "Baseline manually accepted · drift above limit" :
         baseline === "done" ? "Baseline accepted" : baseline ? "Baseline " + (labels[baseline] || baseline).toLowerCase() :
           bound ? "Meshes bound" : "Mesh files required";
       summaryState.dataset.state = state?.busy ? "running" : allDone ? "done" : baseline || "";
@@ -291,6 +293,11 @@ const ChtWorkflow = (() => {
       find("cht-iterations-label").textContent = adaptive ? "Maximum OpenFOAM iterations" : "OpenFOAM iteration target";
       find("cht-residual-field").hidden = !adaptive;
       conditions.elements.residual.disabled = !adaptive;
+      const liquid = binding.mesh_kind === "shared-tet" && binding.cooling_mode === "liquid" && !standalone();
+      find("cht-source-relaxation").hidden = !liquid;
+      conditions.elements.source_h.disabled = !liquid;
+      find("cht-relaxed-sources").hidden = !liquid;
+      conditions.elements.relaxed_sources.disabled = !liquid;
       conditions.elements.iterations.step = adaptive ? "1" : "5";
       find("cht-convergence-help").textContent = adaptive ?
         `OpenFOAM stops when the checks pass over the last ${state.convergence_window} iterations, or at the iteration limit. Residual checks use initial and final h, plus final pressure and velocity residuals.` :
@@ -303,6 +310,7 @@ const ChtWorkflow = (() => {
         meshFiles.open = false;
         const monitors = conditions.elements.monitors;
         const values = state.conditions ?? state.defaults;
+        conditions.elements.source_h.value = values?.source_h_relaxation ?? 1;
         conditions.elements.limit_mode.value = values?.copper_rise_reduction_percent != null ? "copper-rise" : "absolute";
         conditions.elements.rise_reduction.value = values?.copper_rise_reduction_percent ?? 5;
         legacyBudgetMm3 = values?.budget_percent == null ? values?.budget_mm3 ?? null : null;
@@ -312,6 +320,10 @@ const ChtWorkflow = (() => {
         const designNames = values?.design ?? state.design_regions;
         const monitorNames = values?.monitors ?? state.monitor_regions;
         const display = n => binding.names?.[n]?.name || n;
+        const sources = state.monitor_regions ?? [];
+        conditions.elements.relaxed_sources.replaceChildren(
+          new Option("All heat sources", "all", false, !values?.relaxed_sources),
+          ...sources.map(n => new Option(display(n), n, false, values?.relaxed_sources?.includes(n) ?? false)));
         const ordered = chosen => shared ? [...binding.solids].sort((a, b) => Number(chosen.includes(b)) - Number(chosen.includes(a))) : binding.solids;
         design.replaceChildren(...ordered(designNames ?? []).map(n => new Option(display(n), n, false,
           designNames?.includes(n) ?? /^(RX|TX)_Lid$/i.test(n))));
@@ -371,6 +383,7 @@ const ChtWorkflow = (() => {
         Problem1Diagnostics.appliesToStage(state.problem1_diagnostic, state.stages.problem1)
           ? "Open the Problem 1 diagnosis in Stage comparison to inspect the saved fields and temperature limit." :
         done("problem1") && done("problem2") ? "Verify each completed design on the same OpenFOAM mesh." :
+          state.manual_drift ? "Peak drift accepted manually. The original CFD audit remains unverified." :
           done("baseline") ? "Baseline accepted. Start either Thego optimisation here. Open completed designs in Stage comparison." :
             baseline === "unverified" ? "Review the baseline checks and solver log before retrying." :
               "Run and validate the pure copper baseline first.";
@@ -559,6 +572,10 @@ const ChtWorkflow = (() => {
         replay_tolerance_K: number("replay"),
         peak_tolerance_K: number("peak"), energy_tolerance: number("energy") / 100, optimization: localOptimization()};
       if (state?.binding?.requires_review) cfg.study_id=state.id;
+      if (f.has("source_h")) cfg.source_h_relaxation = number("source_h");
+      const relaxed = f.getAll("relaxed_sources");
+      if (cfg.source_h_relaxation < 1 && relaxed.length && !relaxed.includes("all"))
+        cfg.relaxed_sources = relaxed;
       if (standalone()) return {...cfg, design:[], temperature_limit_K:null, budget_percent:null,
         budget_mm3:null, optimization:null, residual_tolerance:number("residual")};
       if (state?.binding?.flow_ports) cfg.inlet_velocity_m_s = number("inlet_velocity");
@@ -585,6 +602,11 @@ const ChtWorkflow = (() => {
       legacyBudgetMm3 = null;
       budgetInput.required = !sharedGrid();
       renderBudgetRange();
+    });
+    find("cht-review-drift").addEventListener("click", () => {
+      const drift = Math.max(...Object.values(state.stages.baseline.result.peak_drift_K));
+      if (window.confirm(`Accept ${drift.toFixed(4)} K peak drift for optimisation in study ${state.id}? The original audit stays unverified. FEM replay and verification checks still apply.`))
+        submit("/accept-drift?expected=" + state.id, null, "Recording manual acceptance…");
     });
     controls.addEventListener("click", event => {
       const stage = event.target.closest("[data-cht-stage]")?.dataset.chtStage;
@@ -618,9 +640,19 @@ const ChtWorkflow = (() => {
           renderBudgetRange();
         }
       },
-      cloudInputs() {
+      sharedBaseline: () => state?.bound && state.binding.mesh_kind === "shared-tet" && !standalone() && !done("baseline"),
+      sharedLiquid: () => state?.bound && state.binding.mesh_kind === "shared-tet" &&
+        state.binding.cooling_mode === "liquid" && !standalone(),
+      canVerify: mode => done("baseline") && done(mode) && !state?.stages?.["verify-" + mode],
+      cloudInputs(baselineOnly=false) {
+        if (baselineOnly) {
+          if (!state?.bound || state.binding.mesh_kind !== "shared-tet" || standalone() || done("baseline"))
+            throw new Error("Generate a shared STEP grid and select an unfinished baseline.");
+          if (!conditions.reportValidity()) throw new Error("Review the study conditions in Configure STEP.");
+          return {study:state.id, conditions:readConditions()};
+        }
         if (!state?.bound) throw new Error("Bind the strict and mother meshes in Configure STEP first.");
-        if (sharedGrid()) throw new Error("Shared STEP mesh studies run locally. Colab requires a strict OpenFOAM mesh.");
+        if (sharedGrid()) throw new Error("Choose OpenFOAM baseline only for a shared STEP mesh.");
         if (done("baseline")) return { study: state.id };
         const error = localFractionError();
         if (error) throw new Error(error);

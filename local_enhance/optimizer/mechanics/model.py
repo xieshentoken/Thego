@@ -35,6 +35,13 @@ class Orthotropic(Input):
     G12_GPa: Positive
     G13_GPa: Positive
     G23_GPa: Positive
+    cte2_ppm: float | None = Field(None, exclude_if=lambda v: v is None)
+    cte3_ppm: float | None = Field(None, exclude_if=lambda v: v is None)
+
+    @model_validator(mode="after")
+    def axes(self):
+        require((self.cte2_ppm is None) == (self.cte3_ppm is None), "Supply both transverse CTEs.")
+        return self
 
 
 class Norton(Input):
@@ -42,7 +49,28 @@ class Norton(Input):
     n: float = Field(ge=1,le=20)
 
 
+class StrengthLimit(Input):
+    source: str = Field(min_length=1, max_length=300)
+    points: list[tuple[Positive, Positive]] = Field(min_length=1, max_length=500)
+
+    @model_validator(mode="after")
+    def ordered(self):
+        require(self.source.strip() and all(a[0] < b[0] for a,b in zip(self.points, self.points[1:])),
+                "Provide a source and increasing strength temperatures (K, MPa).")
+        return self
+
+    def covers(self, low, high):
+        return len(self.points) == 1 or (self.points[0][0] <= low and high <= self.points[-1][0])
+
+
 class Material(Input):
+    allowables: dict[Literal["yield", "tension", "compression"], StrengthLimit] = Field(
+        default_factory=dict, exclude_if=lambda v: not v)
+    quality: Literal["estimate", "reference"] | None = Field(None, exclude_if=lambda v: v is None)
+    revision: str | None = Field(None, pattern="^[a-f0-9]{64}$", exclude_if=lambda v: v is None)
+    property_sources: dict[str, Annotated[str, Field(max_length=1400)]] = Field(
+        default_factory=dict, max_length=16, exclude_if=lambda v: not v)
+
     name: str = Field(min_length=1, max_length=100)
     source: str = Field(min_length=1, max_length=300)
     strength_MPa: Positive | None = None
@@ -50,6 +78,7 @@ class Material(Input):
     orthotropic: Orthotropic | None = Field(default=None,exclude_if=lambda v:v is None)
     norton: Norton | None = Field(default=None,exclude_if=lambda v:v is None)
     composite_max: float | None = Field(None, gt=0, lt=1, exclude_if=lambda v: v is None)
+    cte_conversion: str | None = Field(default=None, max_length=240, exclude_if=lambda v: v is None)
     converted_reference_K: Positive | None = Field(default=None,exclude_if=lambda v:v is None)
     hardening_T: list[tuple[Positive, float, Positive]] = Field(default_factory=list,max_length=1000,exclude_if=lambda v:not v)
     plastic: list[tuple[Positive, float]] = Field(default_factory=list, max_length=100)
@@ -137,7 +166,16 @@ class Interface(Input):
     stick: Positive = 10000
 
 
+class LoadIdentity(Input):
+    path: str = Field(min_length=1, max_length=1024)
+    source: str = Field(min_length=1, max_length=50)
+    iteration: int | None = None
+
+
 class Settings(Input):
+    linear_solver: Literal["default", "iterative_cholesky"] = Field(
+        "default", exclude_if=lambda v: v == "default")
+    parent: LoadIdentity | None = Field(None, exclude_if=lambda v: v is None)
     basis: Literal["demo", "engineering"] = "demo"
     reference_K: Positive = 293.15
     materials: dict[int, Material]
@@ -149,6 +187,10 @@ class Settings(Input):
 
     @model_validator(mode="after")
     def check(self):
+        if self.linear_solver != "default":
+            require(self.steps == [1.] and self.contact is None and
+                    not any(m.norton or m.plastic or m.hardening_T for m in self.materials.values()),
+                    "Iterative Cholesky requires a single linear elastic step without contact.")
         if any(m.norton for m in self.materials.values()):
             require(self.steps==[1.] and self.contact is None and
                     all(not (m.orthotropic or m.plastic or m.hardening_T) for m in self.materials.values()),
@@ -210,6 +252,7 @@ def preview(grid, meta, parts):
         mats[tag] = {
             "name": names.get(tag, str(tag)),
             "source": "Demo · illustrative",
+            "quality": "estimate",
             "rows": rows,
             "plastic": [],
         }

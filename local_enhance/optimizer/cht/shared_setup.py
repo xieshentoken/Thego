@@ -31,10 +31,10 @@ def region_properties(root, names, fluid="coolant"):
     store(root, "constant/regionProperties", f"regions ( fluid ({' '.join(fluids)}) solid ({solids}) );")
 
 
-def decompose(root, name=None):
+def decompose(root, name=None, *, ranks=RANKS):
     base = "system" if name is None else f"system/{name}"
     method = "scotch" if name is None else 'manual; manualCoeffs { dataFile "polyMesh/cellDecomposition"; }'
-    store(root, f"{base}/decomposeParDict", f"numberOfSubdomains {RANKS}; method {method};")
+    store(root, f"{base}/decomposeParDict", f"numberOfSubdomains {ranks}; method {method};")
 
 
 def control(root, start, end, monitors=(), wet=(), *, fluid="coolant", has_ports=True, radiation=False, near_wall=False, circuits=()):
@@ -98,7 +98,11 @@ functions {{ {"".join(objects) if monitors else ""} }}
 """)
 
 
-def set_solid(root, name, spec, tin, cp, *, fluid="coolant", forced=True, radiation=False):
+def set_solid(root, name, spec, tin, cp, *, fluid="coolant", forced=True, radiation=False,
+              source_h_relaxation=1.0):
+    if not 0 < source_h_relaxation <= 1:
+        raise ValueError("Heat-source relaxation must be in (0, 1].")
+    factor = float(source_h_relaxation) if spec["power_W"] > 0 else 1.0
     base = f"constant/{name}"
     boundary = patches(root / base / "polyMesh/boundary")
     solid(root, name, boundary, spec, {"ambient_K": tin, "radiation": radiation}, fluid, None)
@@ -113,7 +117,7 @@ def set_solid(root, name, spec, tin, cp, *, fluid="coolant", forced=True, radiat
     store(root, f"system/{name}/fvSolution", """
 solvers { "(h|hFinal)" { solver PCG; preconditioner DIC; tolerance 1e-12; relTol 0.01; } }
 SIMPLE { nNonOrthogonalCorrectors 0; }
-""" + ("relaxationFactors { equations { h 1.0; } }" if fluid == "coolant" else ""))
+""" + (f"relaxationFactors {{ equations {{ h {factor}; }} }}" if fluid == "coolant" else ""))
 
 
 def set_fluid(root, spec, port_area, fluid="coolant"):

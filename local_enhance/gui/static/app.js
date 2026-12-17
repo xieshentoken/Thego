@@ -2259,8 +2259,9 @@ function init() {
     caseName: id => caseItem(id)?.name || id, onResults: () => { runsMenu.refresh(); chtWorkflow.refresh(); recipeStudies.refresh(); },
     current: () => ({ case: S.caseName, cad: Boolean(S.cfg?.cad), config: S.cfg, mode: S.mode,
       frozenInputs: () => ({study: chtWorkflow.studyId(), optimization: {...localOptimization(), quantize_levels: S.cfg.output.quantize_levels}}),
+      sharedLiquid: chtWorkflow.sharedLiquid, canVerify: chtWorkflow.canVerify,
       recipesReady: Boolean(chtWorkflow.studyId()) && !localFractionError(),
-      previewOk: S.previewOk && !invalidBudget() && !localFractionError(), study: chtWorkflow.studyId(), cloudInputs: chtWorkflow.cloudInputs,
+      previewOk: S.previewOk && !invalidBudget() && !localFractionError(), study: chtWorkflow.studyId(), cloudInputs: chtWorkflow.cloudInputs, sharedBaseline: chtWorkflow.sharedBaseline,
       localBusy: Boolean(selectingCase) || isRunning() || TRANSIENT.has($("#run-btn").dataset.state) || chtWorkflow.isBusy() }),
   });
   $("#result-audit").addEventListener("click", event => {

@@ -1,5 +1,5 @@
-.library-anchor { position:relative }
-#library-open { position:absolute; inset-inline-end:0; bottom:-3px; height:32px; min-height:0; display:flex; align-items:center; gap:6px; padding:0 10px; letter-spacing:normal; font:500 12px var(--font-sans); color:var(--accent) }
+.library-anchor { position:relative; min-height:var(--control-h); display:flex; align-items:center }
+#library-open { position:absolute; inset-inline-end:0; bottom:0; height:var(--control-h); min-height:var(--control-h); display:flex; align-items:center; gap:8px; padding:0 12px; letter-spacing:normal; font:500 12px var(--font-sans); color:var(--accent) }
 .library { width:min(1040px,calc(100vw - 28px)); max-height:calc(100dvh - 32px); padding:0; font:400 14px/1.5 var(--font-sans); overscroll-behavior:contain }
 .library [hidden], .batch-tools[hidden], .batch-tools [hidden], .lib-extras label[hidden] { display:none!important }
 .lib-row,.batch-tools { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:12px 20px }

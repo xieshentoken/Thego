@@ -96,7 +96,7 @@ def test_api_opens_the_fields_written_by_a_real_fem_precheck(study_data, tmp_pat
         )
     monkeypatch.setattr(server, "ROOT", tmp_path)
     monkeypatch.setattr(server, "JOBS", {})
-    api = TestClient(server.app)
+    api = TestClient(server.app, base_url="http://127.0.0.1:8766", headers={"Origin": "http://127.0.0.1:8766"})
     url = f"/api/cht-diagnostics/{case.name}/{study.name}"
     value = api.get(url)
     assert value.status_code == 200, value.text

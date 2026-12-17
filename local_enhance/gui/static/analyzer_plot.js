@@ -27,11 +27,29 @@ const AnalyzerPlot = (() => {
     });
     return best;
   }
+  const motionBounds=new WeakMap();
   function bounds(series) {
     const lo = [Infinity,Infinity,Infinity], hi = [-Infinity,-Infinity,-Infinity];
     let maxMotion=0;
     for (const {plot} of series) {
-      if(plot.displacement)for(const u of plot.displacement)maxMotion=Math.max(maxMotion,norm(u));
+      const motion=plot.displacement?.packed;
+      if(motion){
+        if(!motionBounds.has(motion)){
+          let peak=0;
+          for(let i=0;i<motion.length;i+=3)peak=Math.max(peak,Math.hypot(motion[i],motion[i+1],motion[i+2]));
+          motionBounds.set(motion,peak);
+        }
+        maxMotion=Math.max(maxMotion,motionBounds.get(motion));
+      }else if(plot.displacement)for(const u of plot.displacement)maxMotion=Math.max(maxMotion,norm(u));
+      const packed=(plot.points||plot.xyz).packed;
+      if(packed){
+        for(let j=0;j<packed.length;j+=3)for(let i=0;i<3;i++){
+          const n=packed[j+i];
+          if(n<lo[i])lo[i]=n;
+          if(n>hi[i])hi[i]=n;
+        }
+        continue;
+      }
       for (const p of plot.points || plot.xyz) {
         for (let i = 0; i < 3; i++) {
           lo[i] = Math.min(p[i],lo[i]);
@@ -554,9 +572,14 @@ const AnalyzerPlot = (() => {
     const slice=options.slice?.mode==="preview"?null:options.slice;
     // A normal marker's diameter has its own calibrated scale, keeping
     // nearby samples readable with the same density controls as arrows.
-    const normal=slice?.vectorMode==="normal";
+    const normal=!options.tensor&&slice?.vectorMode==="normal";
     const k=arrowFactor(view.range,options)*(normal ? .35 : 1);
-    if(k>0) {
+    if(options.tensor&&options.arrows){
+      if(k>0)AnalyzerOverlay.draw(ctx,view,frame,options,k,caption);
+      else caption(width-12,18,"Zero or repeated principal stress");
+    }else if(options.arrows&&!k&&options.overlay&&options.overlay!=="native"){
+      caption(width-12,18,options.overlayLabel+" · zero");
+    }else if(k>0) {
       // The frame fixes geometry, camera, visibility and the ordered plots.
       const keyParts=[k,dpr,options.density,slice?.mode,slice?.offset,slice?.vectorMode,...(slice?.normal||[])].join(",");
       const data=frame.glyphs?.key===keyParts?frame.glyphs.data:
@@ -567,7 +590,8 @@ const AnalyzerPlot = (() => {
         const [x,y,dx,dy]=arrow.map(v=>v/dpr);
         const at=4*(Math.min(h-1,Math.floor(y*dpr))*w+Math.min(w-1,Math.floor(x*dpr)));
         const rgb=frame.pixels;
-        const col=rgb[at+3]<150?options.ink:.299*rgb[at]+.587*rgb[at+1]+.114*rgb[at+2]<121 ? "#ffffff" : "#122132";
+        const auto=rgb[at+3]<150?options.ink:.299*rgb[at]+.587*rgb[at+1]+.114*rgb[at+2]<121 ? "#ffffff" : "#122132";
+        const col=({white:"#fff",dark:"#122132",blue:"#194985"})[options.overlayColour]||auto;
         ctx.fillStyle=ctx.strokeStyle=col;
         if(arrow.length===5)AnalyzerSlicePlot.symbol(ctx,x,y,dx,arrow[4]);
         else drawArrow(ctx,x,y,dx,dy);
@@ -581,7 +605,8 @@ const AnalyzerPlot = (() => {
       const label=slice?(normal?"Normal":slice.vectorMode==="plane"?"In-plane":"3D")+" · ":"";
       const plot=series[0].plot,unit=plot.vectorUnit||plot.unit;
       const name=unit==="W/m²"?(view.role==="delta"?"Δq · ":"q · "):(view.role==="delta"?"Δ ":"");
-      caption(width-12,normal?33:28,label+name+Number(key.toPrecision(4))+" "+unit);
+      const quantity=options.overlay&&options.overlay!=="native"&&options.overlay!=="flux"?options.overlayLabel.split(" · ")[0]+" · ":"";
+      caption(width-12,normal?33:28,label+name+quantity+Number(key.toPrecision(4))+" "+unit);
     }
     function mark(x,y,label,color){
       if(!(x>=0&&y>=0&&x<=width&&y<=height))return;
@@ -603,7 +628,11 @@ const AnalyzerPlot = (() => {
     for(const [i,{plot,region}] of series.entries()){
       const f=frame.frames[i];
       if(options.extrema) for(const [label,key] of [["Min","min"],["Max","max"]]){
-        const index=plot.values.indexOf(plot.stats[key]);
+        const index=plot.skin?plot.ids.indexOf(plot.stats[key+"Id"]):plot.values.indexOf(plot.stats[key]);
+        if(index<0&&plot.skin){
+          const [x,y,z]=proj.point(plot.stats[key+"XYZ"]);
+          if(z<=proj.near)mark(x/dpr,y/dpr,label+"*","#9c2457");
+        }
         if(index!==-1){
           const [x,y]=f.point(index);
           mark(x/dpr,y/dpr,label+(f.visible.has(index)?"":"*"),"#9c2457");
@@ -612,6 +641,10 @@ const AnalyzerPlot = (() => {
       const pin=options.pin;
       if(pin && pin.region===region.id && (pin.linked||pin.role===view.role)) {
         const index=pin.index;
+        if(index===-1&&pin.detail){
+          const row=pin.detail[view.role],[x,y,z]=proj.point(row.xyz[0]);
+          if(z<=proj.near)mark(x/dpr,y/dpr,"#"+row.ids[0]+" · "+AnalyzerData.num(row.values[0])+" "+plot.unit,"#172636");
+        }
         if (index>=0&&index<plot.xyz.length) {
           let [x,y]=f.point(index);
           // A cell centroid can project onto another part or outside its
@@ -659,6 +692,21 @@ const AnalyzerPlot = (() => {
     if(edges)stroke();
     ctx.restore();
   }
+  // The two comparison layouts have different pixel dimensions. Keep exact
+  // colour, hit and layer buffers only for the active one-body comparison.
+  const comparisons=new Map();
+  function clearFrames(){comparisons.clear();}
+  function cacheFrame(plot,frame){
+    const bytes=frame.pixels.byteLength+frame.hit.byteLength+frame.layer.byteLength;
+    if(bytes>64<<20)return;
+    comparisons.set(frame,{plot,bytes});
+    let total=0;
+    for(const entry of comparisons.values())total+=entry.bytes;
+    for(const [key,entry] of comparisons){
+      if(total<=(64<<20)&&comparisons.size<=6)break;
+      comparisons.delete(key);total-=entry.bytes;
+    }
+  }
   function draw(view, camera, options) {
     const canvas=view.canvas, ctx=canvas.getContext("2d");
     const dpr=Math.min(options.dragging?1:2,window.devicePixelRatio||1);
@@ -686,12 +734,22 @@ const AnalyzerPlot = (() => {
     const signature=[projectionKey,options.opacity,range.low,range.high,...range.steps,cacheable,!!options.dragging].join(",");
     // Wrappers and the region order may change while decoded plots remain
     // identical. Only the same ordered plots share the final picking buffer.
+    const reusable=cacheable&&series.length===1&&series[0].plot.skin&&series[0].pair?.delta&&!options.slice;
+    if(reusable&&view.frame?.signature!==signature){
+      for(const [frame,{plot}] of comparisons)if(plot===series[0].plot&&frame.signature===signature){
+        comparisons.delete(frame);
+        cacheFrame(plot,frame);
+        view.frame=frame;
+        break;
+      }
+    }
     const previous=view.frame?.plots;
     if(view.frame?.signature!==signature||previous?.length!==series.length||series.some((s,i)=>s.plot!==previous[i])){
       view.frame=raster(series,box,camera,w,h,dpr,range,options,cacheable?view.layers:null);
       view.frame.signature=signature;
       view.frame.moving=!!options.dragging;
       view.frame.plots=series.map(s=>s.plot);
+      if(reusable)cacheFrame(series[0].plot,view.frame);
     }
     let pixels=view.frame.pixels;
     if(options.slice?.mode==="context"){
@@ -711,5 +769,5 @@ const AnalyzerPlot = (() => {
     if(options.slice?.preview)AnalyzerSlicePlot.preview(ctx,view,options,annotation);
   }
   const orientSlice=(camera,normal,flip=false)=>AnalyzerSlicePlot.orient(camera,normal,flip);
-  return {draw,raster,probe,orient,orientSlice,limits,colourRange,nearest,projection,eyeDistance,bounds,arrows,arrowFactor,dot,norm,dist};
+  return {draw,clearFrames,raster,probe,orient,orientSlice,limits,colourRange,nearest,projection,eyeDistance,bounds,arrows,arrowFactor,dot,norm,dist};
 })();

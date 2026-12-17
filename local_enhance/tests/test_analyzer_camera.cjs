@@ -109,3 +109,31 @@ test("only a changed perspective distance invalidates projected layers, with cop
   view.series=view.series.slice(1);draw();
   assert.equal(hitId(),first+100);
 });
+
+test("Bottom looks from −Z, keeps +X right and reverses top depth in both projections",()=>{
+  const camera=new Camera(),box=P.bounds([{plot:plot([[-1,-1,-1],[1,1,1]])}]);
+  for(const mode of ["orthographic","perspective"]){
+    camera.zoom=1.5;
+    camera.pan(12,-4);
+    camera.setView("bottom");
+    camera.setProjection(mode);
+    const bottom=P.projection(box,camera,400,300,1).point;
+    assert.equal(camera.zoom,1.5);
+    assert.deepEqual(Array.from(bottom([0,0,0])),[200,150,0]);
+    assert.ok(bottom([1,0,0])[0]>200 && bottom([0,1,0])[1]>150);
+    assert.ok(bottom([0,0,-1])[2]>bottom([0,0,1])[2]);
+    camera.setView("top");
+    camera.setProjection(mode);
+    const top=P.projection(box,camera,400,300,1).point;
+    assert.deepEqual(top([1,-1,1]),bottom([1,1,-1]));
+  }
+});
+
+test("wide and compact view controls offer the same directions including Bottom",()=>{
+  const html=fs.readFileSync(path.join(__dirname,"../gui/static/analyzer.html"),"utf8");
+  const views=html.split('id="views"')[1].split("</select>")[0];
+  const buttons=Array.from(views.matchAll(/data-view="([^"]+)"/g),m=>m[1]).filter(v=>v!=="fit");
+  const menu=Array.from(views.matchAll(/option value="([^"]+)"/g),m=>m[1]);
+  assert.ok(buttons.includes("bottom"));
+  assert.deepEqual(menu,buttons);
+});

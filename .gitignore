@@ -1,28 +1,59 @@
-# Local runtime state & machine-specific paths
-Thego Data/
-local_enhance/.venv/
-local_enhance/.command-state/
-local_enhance/.colab-state/
+# User data, private material profiles and machine-local configuration
+/Thego Data/
+/qa/
+/rollback/
+/graphify-out/
+/材料库/
+.local/
+.venv/
+.command-state/
+.colab-state/
+.plugin-state/
 local_enhance/plugin/data/
 .first-install-*/
-
-# Excluded private / tutorial media & archives
-local_enhance/gui/static/n001-rx/
+**/cases/*
+!local_enhance/cases/demo_heatsink_3d/
+!local_enhance/cases/demo_pulsed_3d/
+!local_enhance/tests/fixtures/cases/demo_heatsink_3d/
+# Generated demo outputs are tracked explicitly. Ignore future run data.
+**/results/
+**/cht-workflow/
+**/mechanics/solve.*
+**/analyzer-reference.json
+*.step
+*.stp
+*.msh
+*.npz
+*.vtk
+*.vtu
+*.log
 *.zip
-*.thego.zip
-
-# Secrets & local environment files
+*.tar
+*.tar.gz
+!local_enhance/optimizer/cht/native/conservative-v2512.tar.gz
+*.png
+*.jpg
+*.jpeg
+*.dylib
+*.so
+*.o
+*.a
+*.pid
+*.lock
+!local_enhance/requirements-*.lock
 .env
 .env.*
 *.pem
 *.key
+*.p12
+*.pfx
+*.keystore
+.netrc
+*.token
 *credentials*.json
-
-# Build, test, and OS artifacts
+*secrets*.json
 .DS_Store
 __pycache__/
 *.py[cod]
 .pytest_cache/
-local_enhance/solver/wmake.log
-*.pid
-*.lock
+.ruff_cache/

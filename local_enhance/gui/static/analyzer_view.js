@@ -94,7 +94,7 @@ const AnalyzerView = (() => {
     for(const [name,k] of [["Min","min"],["Max","max"]]){
       const b=el("button","",num(stats[k]));
       b.title="#"+stats[k+"Id"]+" · "+vector(stats[k+"XYZ"])+" mm";
-      b.onclick=()=>setPin(item,plot.values.indexOf(stats[k]));
+      b.onclick=()=>setPin(item,plot.skin?{sample:stats[k+"Id"]}:plot.values.indexOf(stats[k]));
       numbers.splice(k==="min"?0:1,0,[name+" · "+unit,b]);
     }
     const extent=el("details","ra-locations");
@@ -107,13 +107,13 @@ const AnalyzerView = (() => {
     if(!pin||pin.region!==region.id||(!pin.linked&&pin.role!==role)){
       $("readout").textContent="Click a surface with the Probe tool.";return;
     }
-    $("sample").value=String(plot.ids[pin.index]);
+    $("sample").value=String(pin.detail?.[role].ids[0]??plot.ids[pin.index]);
     const roles=pin.linked?["a","b","delta"]:[pin.role];
     for(const r of roles){
       const part=pair[r];
       if(!part)continue;
       const block=el("div","ra-source-data");
-      const [id,xyz,value,...components]=AnalyzerData.probe(part,pin.index,r,request.plane);
+      const [id,xyz,value,...components]=AnalyzerData.probe(pin.detail?.[r]||part,pin.detail?0:pin.index,r,request.plane);
       block.append(el("strong","",key(r)+" · "+region.label),list([value,id,xyz]));
       if(components.length){
         const detail=el("details","ra-components");

@@ -247,7 +247,7 @@ const TOURS = {
     { el: "#slice", title: "Look inside the part", body: "Switch between diamond fraction, temperature and conductivity. Move the slice to see where heat spreads from each chip." },
     { el: ".tabs", title: "Check the final solve", body: "Read the solver <b>Log</b>, review <b>Iterations</b> and open <b>Summary &amp; BOM</b> for the final check and bill of materials." },
     { el: "#runs-btn", title: "Revisit a run", body: "Find earlier results in <b>Runs</b>. Match geometry, monitor regions and cooling conditions before comparing designs." },
-    { el: "#learn-btn", title: "Keep learning", body: `<p>Try the guided demo in Quick Start or explore the equations and the N001-RX case study in Detailed Guide.</p><button class="act primary" data-coach-act="lesson-open">Open Learn</button>`, nextLabel: "Finish" },
+    { el: "#learn-btn", title: "Keep learning", body: `<p>Try the guided demo in Quick Start or explore the equations and the forced-air worked example in Detailed Guide.</p><button class="act primary" data-coach-act="lesson-open">Open Learn</button>`, nextLabel: "Finish" },
   ],
   first: () => [
     { el: "#mode-seg", title: "Problem 2 demo loaded", noBack: true, body: "The demo budgets 25% of the maximum allowed diamond volume. The form expresses the same amount as a share of the design part." },
@@ -306,7 +306,7 @@ const LESSONS = [
     <p>Choose a <b>Project</b>, then select a <b>Case</b> or import a STEP assembly. Identify the chips, how they are cooled and which parts can change material.</p>
     ${STACK_SVG}
     <p><b>Problem 1</b> uses as little diamond as possible while meeting a temperature limit. <b>Problem 2</b> seeks the lowest peak temperature within a diamond budget. Each produces a map of where to place material when optimisation succeeds.</p>
-    <div class="acts"><button class="act primary" data-act="tour">Take the tour</button><button class="act" data-act="lesson:detail-project">Explore the theory</button><button class="act" data-lesson="detail-rx">N001-RX case study →</button></div>` },
+    <div class="acts"><button class="act primary" data-act="tour">Take the tour</button><button class="act" data-act="lesson:detail-project">Explore the theory</button><button class="act" data-lesson="detail-rx">Forced-air worked example →</button></div>` },
   { id: "first", title: "Your first run", mins: 3, hands: true, html: () => `
     <p class="lead">Practise Problem 2 on the built-in heat sink.</p>
     <ol class="steps">
@@ -333,15 +333,15 @@ const LESSONS = [
     <p>In <b>Geometry</b>, tick a box to show or hide a part. Click its name to highlight it or double-click to isolate it. <b>Restore</b> brings back the previous selection, layout and camera. Use <b>Fit to view</b> to frame the visible parts. In <b>Boundary patches</b>, <b>All</b> fits the patches that carry the current quantity into one view.</p>
     <p>For a volume field, open <b>Slice</b> in the toolbar. Choose XY, XZ, YZ or a custom normal. Drag to preview and release to cut, or type a coordinate in mm and press <b>Apply</b>. <b>+ Model</b> adds a translucent reference. Toggle <b>Vectors</b> to hide arrows. <b>Off</b> returns to the volume.</p>
     <p>With <b>Temperature</b> selected, enable <b>Heat flux arrows</b>. Colour shows temperature in K. Arrow length shows conductive heat flux in W/m². Adjust density and scale under <b>Display</b>. Choose <b>Probe</b> for the components.</p>
-    <h3>Two N001-RX comparisons</h3>
-    <div class="cmp"><section><h5>OpenFOAM</h5><p>Choose the copper baseline at step 177 for A and the coupled Problem 2 verification at step 137 for B. Under <b>Solid regions</b>, select the same EIC and temperature.</p><button class="act" data-lesson="detail-analyzer-flow">Compare temperatures</button></section>
+    <h3>Two forced-air comparisons</h3>
+    <div class="cmp"><section><h5>OpenFOAM</h5><p>Choose an accepted copper baseline for A and its coupled Problem 2 verification for B. Under <b>Solid regions</b>, select the same chip and temperature.</p><button class="act" data-lesson="detail-analyzer-flow">Compare temperatures</button></section>
     <section><h5>CalculiX</h5><p>Choose the two matching structural analyses driven by those thermal fields. Select <b>Interfaces → Combined</b>, choose a TIM1 face and observe from the TIM1 side.</p><button class="act" data-lesson="detail-analyzer-stress">Read interface arrows</button></section></div>
     <p>Open <b>Difference</b> and check <b>Compatibility</b>. The sign is <b>B − A</b>. A negative temperature change means cooler at that location. The normal stress map uses positive tension. Its arrows show the change in shear.</p>
     <p>Missing field or mesh mismatch? Inspect each saved result separately. A demo or a comparison with changed loads cannot establish a material benefit.</p>` },
   { id: "problems", title: "Choose a problem", mins: 2, html: () => `
     <p class="lead">Which engineering limit must your design meet?</p>
-    <div class="cmp"><section><h5>Problem 1</h5><p><b>Save diamond under a temperature limit</b></p><p>At 25 °C ambient, a 65 °C copper peak gives a 40 K rise. Reducing that rise by ${ThegoGuide.reduction}% sets a ${ThegoGuide.riseExample(ThegoGuide.reduction).target} °C limit.</p><p>Try the same reduction on the N001-RX assembly with its own copper peak.</p><button class="act" data-act="rx-practice">Try the 1% precheck</button></section>
-    <section><h5>Problem 2</h5><p><b>Cool the chip under a volume budget</b></p><p>Enter a share of the design volume. A 40% budget for a 232 mm³ lid allows 92.8 mm³ of diamond.</p><p>A voxel can exceed 40% if it respects the local limits.</p></section></div>
+    <div class="cmp"><section><h5>Problem 1</h5><p><b>Save diamond under a temperature limit</b></p><p>At 25 °C ambient, a 65 °C copper peak gives a 40 K rise. Reducing that rise by ${ThegoGuide.reduction}% sets a ${ThegoGuide.riseExample(ThegoGuide.reduction).target} °C limit.</p><p>Try the same reduction on a fictional assembly with a different copper peak.</p><button class="act" data-act="rx-practice">Try the 1% precheck</button></section>
+    <section><h5>Problem 2</h5><p><b>Cool the chip under a volume budget</b></p><p>Enter a share of the design volume. A 40% budget for a 250 mm³ lid allows 100 mm³ of diamond.</p><p>A voxel can exceed 40% if it respects the local limits.</p></section></div>
     <p>If Problem 1 stops at Stage 0, record the gap between the best uniform candidate and the limit. Check Problem 2 independently.</p>
     <div class="acts"><button class="act" data-act="lesson:detail-limits">Try the temperature slider</button></div>
     <p>The separate midpoint demo changes the current form using two uniform references.</p>
@@ -411,7 +411,7 @@ const GLOSSARY = [
   ["VTK", "3D result format readable by ParaView."],
 ];
 
-const LEARN_TRACKS = { quick: LESSONS, detail: [...ThegoGuide.lessons, ThegoRXCase] };
+const LEARN_TRACKS = { quick: LESSONS, detail: [...ThegoGuide.lessons, ThegoForcedAirExample] };
 
 const Learn = {
   el: null, reading: {}, track: "quick", at: { quick: LESSONS[0].id, detail: ThegoGuide.lessons[0].id },
@@ -529,8 +529,8 @@ const Learn = {
     if (k === "lesson-open") { Coach.end(false); return this.open("welcome"); }
     if (k === "lesson") return this.show(arg);
     if (k === "rx-practice") {
-      this.reading[ThegoRXCase.id] = {step: ThegoRXCase.practiceStep};
-      return this.show(ThegoRXCase.id);
+      this.reading[ThegoForcedAirExample.id] = {step: ThegoForcedAirExample.practiceStep};
+      return this.show(ThegoForcedAirExample.id);
     }
     if (k === "complete") {
       const lessons = LEARN_TRACKS[this.track], i = lessons.findIndex(l => l.id === arg);

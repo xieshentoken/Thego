@@ -14,8 +14,15 @@
     reconnecting: "Reconnecting", interrupted: "Connection interrupted", cancelling: "Cancelling", cancelled: "Cancelled",
     done: "Complete", partial: "Completed with issues", error: "Failed", untracked: "Tracking stopped",
   };
-  const phaseStates = { done: "Done", running: "Running", unverified: "Unverified", error: "Failed", skipped: "Skipped" };
+  const phaseStates = { done: "Done", running: "Running", unverified: "Unverified", error: "Failed", skipped: "Skipped", paused: "Paused", cancelled: "Cancelled", untracked: "Tracking stopped" };
   const scopeKey = "cw-colab-scope";
+
+  function restartFor(jobs, local) {
+    if (!local.study || !local.sharedBaseline?.()) return;
+    return jobs.find(item => item.identity.scope === "shared-baseline" &&
+      item.identity.case === local.case && item.identity.study === local.study &&
+      item.state === "partial" && item.restart?.iteration > 0);
+  }
 
   function preferredResult(job) {
     const ready = job.results || {};
@@ -27,12 +34,17 @@
     const find = key => document.getElementById("colab-" + key);
     const run = find("run"), scope = find("scope"), progress = find("progress"), list = find("stages");
     const reconnect = find("reconnect"), cancel = find("cancel"), stop = find("stop-tracking"), view = find("view");
+    const resume = find("resume"), hours = find("resume-hours"), resumeRow = find("resume-row");
     const dialog = find("settings"), form = find("settings-form"), settingsStatus = find("settings-status");
     const json = (method, body) => ({ method, headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) });
     const path = "/api/colab";
     let jobs = [], settings, waiting = false, ready = false, timer, listKey, selection, scopeCase, failures = 0;
     const activeJob = () => jobs.find(item => !terminal.has(item.state));
-    const job = () => activeJob() || jobs.find(item => item.identity.case === current().case);
+    const job = () => {
+      const local = current();
+      const matches = jobs.filter(item => item.identity.case === local.case);
+      return activeJob() || matches.find(item => !item.identity.study || item.identity.study === local.study) || matches[0];
+    };
     const isBusy = () => waiting || Boolean(activeJob());
     const eligible = item => item?.kind === "design" || item?.has_fields;
 
@@ -41,13 +53,30 @@
       if (scopeCase !== local.case) {
         scopeCase = local.case;
         const saved = localStorage.getItem(scopeKey + ":" + scopeCase);
-        scope.value = ["cht", "frozen"].includes(saved) ? saved : "problem";
+        scope.value = ["cht", "frozen", "shared-baseline"].includes(saved) ? saved : "problem";
       }
-      scope.options[1].disabled = !local.cad;
-      scope.options[2].disabled = !local.study;
+      const shared = Boolean(local.sharedBaseline?.());
+      const parent = restartFor(jobs, local);
+      resumeRow.hidden = !parent || Boolean(activeJob());
+      if (parent && resume.dataset.job !== parent.identity.job) {
+        resume.dataset.job = parent.identity.job;
+        hours.value = parent.restart.runtime_limit_h;
+        resume.textContent = "Resume from " + parent.restart.iteration;
+      }
+      resume.disabled = hours.disabled = !ready || !parent || local.localBusy || isBusy();
+      const liquid = local.sharedLiquid?.() === true;
+      scope.options[1].disabled = !local.cad || shared || liquid;
+      const single = scope.querySelector('option[value="shared-baseline"]');
+      if (single) single.disabled = !shared;
+      if (shared && scope.value === "cht") scope.value = "shared-baseline";
+      scope.options[2].disabled = !local.study || liquid;
+      for (const mode of ["problem1", "problem2"]) {
+        const choice = scope.querySelector('option[value="verify-' + mode + '"]');
+        if (choice) choice.disabled = !liquid || !local.canVerify?.(mode);
+      }
       if (!local.cad) scope.value = "problem";
       scope.disabled = !local.case || isBusy();
-      run.disabled = !ready || !local.case || local.localBusy || isBusy() ||
+      run.disabled = scope.selectedOptions?.[0]?.disabled || (scope.value === "shared-baseline" && !shared) || !ready || !local.case || local.localBusy || isBusy() ||
         (scope.value === "problem" && !local.previewOk) || (scope.value === "frozen" && !local.recipesReady);
       run.setAttribute("aria-busy", String(waiting));
     }
@@ -63,7 +92,7 @@
       if (!item) return;
       const {identity, stages, stage, state} = item;
       const offline = state === "interrupted";
-      const summary = states[state] || state;
+      const summary = item.restart ? "Checkpoint saved" : states[state] || state;
       if (progress.dataset.job !== identity.job || (progress.dataset.state !== state && ["done","error","partial","interrupted"].includes(state))) {
         progress.dataset.job = identity.job;
         progress.open = !terminal.has(state) || ["error","partial"].includes(state);
@@ -72,7 +101,8 @@
       find("summary").textContent = "Colab · " + summary;
       find("origin").textContent = caseName(identity.case) +
         (identity.study ? " · Study " + identity.study : " · " + phases[identity.mode]);
-      const message = [stage && phases[stage], item.iteration != null && "Iteration " + item.iteration, item.message]
+      const notice = item.message === "OpenFOAM iteration " + item.iteration ? null : item.message;
+      const message = [stage && phases[stage], item.iteration != null && "Iteration " + item.iteration, notice]
         .filter(Boolean).join(" · ");
       if (find("message").textContent !== message) find("message").textContent = message;
       const transfer = find("transfer");
@@ -88,7 +118,8 @@
       const key = JSON.stringify([identity, stages, item.results, item.warnings]);
       if (listKey === key) return;
       listKey = key;
-      const names = identity.scope === "frozen" ? ["baseline", "problem1", "problem2"] : identity.study ? Object.keys(phases) : [identity.mode];
+      const names = identity.scope === "shared-verify" ? ["verify-" + identity.mode] :
+        identity.scope === "shared-baseline" ? ["baseline"] : identity.scope === "frozen" ? ["baseline", "problem1", "problem2"] : identity.study ? Object.keys(phases) : [identity.mode];
       list.replaceChildren(...names.map(name => {
         const entry = stages?.[name], result = item.results?.[name];
         const row = document.createElement("li"), label = document.createElement("span"), badge = document.createElement("span");
@@ -181,10 +212,14 @@
       finally { button.disabled = false; }
     }
 
-    async function start() {
-      if (isBusy() || run.disabled) return;
+    async function start(parent = null) {
+      if (isBusy() || (parent ? resume.disabled : run.disabled)) return;
       const local = current();
-      const selectedScope = scope.value;
+      const selectedScope = parent ? "shared-baseline" : scope.value;
+      const duration = Number(hours.value);
+      if (parent && (!hours.reportValidity() || parent !== restartFor(jobs, local))) return;
+      if (!parent && selectedScope === "shared-baseline" && restartFor(jobs, local) &&
+          !root.confirm("A verified restart is available. Start a new baseline from iteration 0?")) return;
       const config = selectedScope === "problem" ? structuredClone(local.config) : null;
       waiting = true;
       sync();
@@ -192,9 +227,15 @@
       try {
         settings = await api(path + "/settings");
         if (!settings.session) return showSettings();
-        if (current().case !== local.case) return;
-        const body = {case: local.case, scope: selectedScope, mode: local.mode,
-          ...(selectedScope === "frozen" ? local.frozenInputs() : selectedScope === "cht" ? local.cloudInputs() : {config})};
+        if (current().case !== local.case || (parent && current().study !== parent.identity.study)) return;
+        if (parent && duration > settings.limit_h)
+          throw new Error("Increase the Colab time limit in Settings or choose fewer hours.");
+        const verification = /^verify-(problem[12])$/.exec(selectedScope);
+        if (verification && current().study !== local.study) throw new Error("Study changed. Review your selection.");
+        const body = verification ? {case:local.case, scope:"shared-verify", mode:verification[1], study:local.study} :
+          {case: local.case, scope: selectedScope, mode: local.mode,
+          ...(parent ? {study: parent.identity.study, resume_job: parent.identity.job, resume_hours: duration} :
+            selectedScope === "frozen" ? local.frozenInputs() : selectedScope === "shared-baseline" ? local.cloudInputs(true) : selectedScope === "cht" ? local.cloudInputs() : {config})};
         const started = await api(path + "/jobs", json("POST", body));
         selection = started.identity;
         jobs = [started, ...jobs];
@@ -223,7 +264,11 @@
       }
     }
 
-    run.addEventListener("click", start);
+    run.addEventListener("click", () => start());
+    resume.addEventListener("click", () => {
+      const parent = restartFor(jobs, current());
+      if (parent && parent.identity.job === resume.dataset.job) start(parent);
+    });
     scope.addEventListener("change", () => {
       localStorage.setItem(scopeKey + ":" + current().case, scope.value);
       sync();
@@ -265,6 +310,6 @@
     } };
   }
 
-  if (typeof module === "object" && module.exports) module.exports = { preferredResult };
+  if (typeof module === "object" && module.exports) module.exports = { preferredResult, restartFor };
   else root.ColabJobs = { mount };
 })(typeof window === "object" ? window : globalThis);

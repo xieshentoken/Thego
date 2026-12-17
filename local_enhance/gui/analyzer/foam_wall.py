@@ -8,7 +8,7 @@ import re
 import numpy as np
 from scipy.spatial import cKDTree
 
-from optimizer.cht.analyzer_mesh import area_average, face_geometry, header, read_field
+from optimizer.cht.analyzer_mesh import area_average, face_geometry, header
 from optimizer.cht.analyzer_vtu import geometry
 from optimizer.cht.binding import digest
 from optimizer.cht.foam_data import mesh_list, patch_values
@@ -296,12 +296,15 @@ def wall(src, field, solid=None):
     )
 
 
-def patch_mesh(src, region, patch):
+def port_geometry(src, region):
+    return mesh_list(src.mesh_file(region, "points")) * 1000, mesh_list(src.mesh_file(region, "faces"), np.int64)
+
+
+def patch_mesh(src, region, patch, geometry=None):
     meta = src.groups(region)[patch]
     start = int(meta["startFace"])
     n = int(meta["nFaces"])
-    points = mesh_list(src.mesh_file(region, "points")) * 1000
-    ff = mesh_list(src.mesh_file(region, "faces"), np.int64)
+    points, ff = geometry or port_geometry(src, region)
     faces = ff[start : start + n, 1:]
     require(
         start >= 0
@@ -337,9 +340,12 @@ def port_pressures(src):
     if not inlet or not outlet:
         return {}
     values = {}
+    geometry = port_geometry(src, src.air)
+    text = src.raw(src.air, "p").read_text()
+    header(text, "p", f"{src.step}/{src.air}")
     for key in inlet + outlet:
-        _, _, _, area, _, _ = patch_mesh(src, src.air, key)
-        p = read_field(src.raw(src.air, "p"), len(area), key)
+        _, _, _, area, _, _ = patch_mesh(src, src.air, key, geometry)
+        p = patch_values(text, key, len(area), 1)
         values[key] = area_average(p, area)
     result = {f"port_{name}_Pa": v for name, v in values.items()}
     if len(inlet) == len(outlet) == 1:

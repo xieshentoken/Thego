@@ -9,7 +9,7 @@ from gui.problem1_diagnostic_history import legacy_problem1_diagnostic
 
 
 CASE = "step_0123456789ab"
-STUDY = "0a298fce6971"
+STUDY = "0011223344aa"
 ERROR = ("Problem 1 is INFEASIBLE: even the best uniform design (v_d = 0.60) "
          "reaches T_max = 506.997 K > K_j = 373.150 K.")
 CONDITIONS = {"temperature_limit_K": 373.15}

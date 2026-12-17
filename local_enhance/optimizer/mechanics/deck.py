@@ -86,7 +86,7 @@ def check_contact_modes(grid, cells, points, fixed, contact, tri, tags):
     require(np.linalg.matrix_rank(rows) == 12, "Restrain rigid sliding and rotation of both contact bodies.")
 
 
-def write(path, design, settings):
+def prepare(design, settings):
     backend = design.backend
     grid = backend.mesh
     require(settings.mesh == mesh_id(grid), "Mesh changed. Reselect faces.")
@@ -110,18 +110,38 @@ def write(path, design, settings):
     if settings.contact:
         check_contact_modes(grid, cells, points, fixed, settings.contact, tri, tags)
     require(set(settings.materials) == set(grid.entity), "Assign mechanical properties to every solid.")
-    lines = ["*HEADING", "Thego " + settings.basis + " | N mm MPa K", "*NODE,NSET=ALL_NODES"]
-    lines.extend(f"{i},{x:.12e},{y:.12e},{z:.12e}" for i, (x, y, z) in enumerate(points, 1))
-    lines.append("*ELEMENT,TYPE=C3D4,ELSET=ALL_ELEMENTS")
-    lines.extend(f"{i},{a},{b},{c},{d}" for i, (a, b, c, d) in enumerate(cells + 1, 1))
+    mesh = Assembly(points, cells, temp, grid.entity, snapshot.fraction, fixed, lid, tri, tags)
+    return mesh, force, interfaces
+
+
+def grades(mesh, settings):
     ref = settings.reference_K
     for tag, material in settings.materials.items():
         require(material.converted_reference_K is None or material.converted_reference_K==ref,
                 f"Solid {tag}: reload STEP properties for the new stress-free reference.")
-        idx = np.flatnonzero(grid.entity == tag)
-        fractions, inverse = np.unique(snapshot.fraction[idx], return_inverse=True)
+        idx = np.flatnonzero(mesh.entity == tag)
+        fractions, inverse = np.unique(mesh.fraction[idx], return_inverse=True)
         require(len(fractions) <= 1000, "Choose a discrete design with at most 1000 material grades per solid.")
-        temps, tables = material.curves(fractions, np.r_[ref, temp[np.unique(cells[idx])]])
+        temps, tables = material.curves(fractions, np.r_[ref, mesh.temperature[np.unique(mesh.cells[idx])]])
+        yield tag, material, idx, inverse, temps, tables
+
+
+def preflight(design, settings):
+    """Check the exact restraints, contact and property ranges without writing files."""
+    mesh, _, _ = prepare(design, settings)
+    for _ in grades(mesh, settings):
+        pass
+
+
+def write(path, design, settings):
+    mesh, force, interfaces = prepare(design, settings)
+    points, cells, temp = mesh.points, mesh.cells, mesh.temperature
+    fixed, ref = mesh.fixed, settings.reference_K
+    lines = ["*HEADING", "Thego " + settings.basis + " | N mm MPa K", "*NODE,NSET=ALL_NODES"]
+    lines.extend(f"{i},{x:.12e},{y:.12e},{z:.12e}" for i, (x, y, z) in enumerate(points, 1))
+    lines.append("*ELEMENT,TYPE=C3D4,ELSET=ALL_ELEMENTS")
+    lines.extend(f"{i},{a},{b},{c},{d}" for i, (a, b, c, d) in enumerate(cells + 1, 1))
+    for tag, material, idx, inverse, temps, tables in grades(mesh, settings):
         for i, table in enumerate(tables):
             name = f"M{tag}_{i}"
             ids = idx[inverse == i] + 1
@@ -140,8 +160,13 @@ def write(path, design, settings):
                 lines.extend(f"{E:.11e},{nu:.11e},{t:.11e}" for t, (E, nu, _) in zip(temps, table))
             if material.norton:
                 lines.extend(["*CREEP,LAW=NORTON",f"{material.norton.A:.11e},{material.norton.n:.11e},0."])
-            lines.append(f"*EXPANSION,ZERO={ref:.11e}")
-            lines.extend(f"{cte:.11e},{t:.11e}" for t, (_, _, cte) in zip(temps, table))
+            if a and a.cte2_ppm is not None:
+                lines.append(f"*EXPANSION,TYPE=ORTHO,ZERO={ref:.11e}")
+                lines.extend(f"{cte:.11e},{a.cte2_ppm*1e-6:.11e},{a.cte3_ppm*1e-6:.11e},{t:.11e}"
+                             for t, (_, _, cte) in zip(temps, table))
+            else:
+                lines.append(f"*EXPANSION,ZERO={ref:.11e}")
+                lines.extend(f"{cte:.11e},{t:.11e}" for t, (_, _, cte) in zip(temps, table))
             if material.hardening_T:
                 lines.append("*PLASTIC")
                 lines.extend(f"{stress:.11e},{strain:.11e},{t:.11e}" for stress,strain,t in material.hardening_T)
@@ -153,8 +178,9 @@ def write(path, design, settings):
     lines.extend(["*INITIAL CONDITIONS,TYPE=TEMPERATURE", f"ALL_NODES,{ref:.11e}"])
     nonlinear = bool(interfaces) or any(m.plastic or m.hardening_T for m in settings.materials.values())
     creep=any(m.norton for m in settings.materials.values())
+    static = "*STATIC,SOLVER=ITERATIVE CHOLESKY" if settings.linear_solver == "iterative_cholesky" else "*STATIC"
     for factor in settings.steps:
-        lines.extend(["*STEP,INC=200", "*VISCO,CETOL=1.E-6" if creep else "*STATIC"])
+        lines.extend(["*STEP,INC=200", "*VISCO,CETOL=1.E-6" if creep else static])
         if creep:
             lines.append("0.02,1.,1.e-8,0.05")
         elif nonlinear:
@@ -178,4 +204,4 @@ def write(path, design, settings):
             ]
         )
     path.write_text("\n".join(lines) + "\n", encoding="ascii")
-    return Assembly(points, cells, temp, grid.entity, snapshot.fraction, fixed, lid, tri, tags)
+    return mesh

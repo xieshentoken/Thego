@@ -11,7 +11,7 @@ from .binding import MESH_FILES
 from .foam_data import field_values, patches
 from .solver import IMAGE
 
-SOURCE_HASH = "c26313dd94098cc585c52c7428caf84f8185d58f3dfcefdfdc9e918facb87e76"
+SOURCE_HASH = "f8c8fdf1d427424adc56d10701bee1c3982de6e76477e8a75a4bf903af769831"
 FLOW = ("U", "p", "p_rgh", "rho", "phi")
 RAY_PROFILE = "fvDOM-symmetric-Gauss-Seidel-v1"
 RAY_EQUATION = (

@@ -134,16 +134,19 @@ def test_cache_expiry_and_source_removal(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("solver", ["CalculiX", "OpenFOAM"])
 def test_readonly_attachment_and_csv(solver):
+    from .analyzer_reference import reference
+
     root = os.getenv("THEGO_ANALYZER_FIXTURES")
     if not root:
-        pytest.skip("Requires isolated N001-RX fixtures")
+        pytest.skip("Requires isolated example assembly fixtures")
+    ref = reference("thermal")
     with client(Path(root).resolve()) as c:
         sources = lambda: c.get(BASE + "sources").json()
         original = sources()
         record = next(
             r
             for r in original
-            if r["solver"] == solver and r.get("study") == "7e5f2712d6f8" and r["step"] == 137
+            if r["solver"] == solver and r.get("study") == ref["study"] and r["step"] == 137
         )
         assert record["version"] != "Unknown"
         key = record["id"]
@@ -162,7 +165,7 @@ def test_readonly_attachment_and_csv(solver):
         r = c.post(BASE + "import/" + token)
         assert r.is_success and r.json()["id"] == token != key
         assert len(sources()) == len(original) + 1
-        q = dict(a=key, b=token, region="body:EIC_A", field="T")
+        q = dict(a=key, b=token, region=f"body:{ref['chip']}", field="T")
         view = c.post(BASE + "view", json=q).json()
         assert view["match"] == "Exact match"
         assert view["delta"]["stats"]["min"] == view["delta"]["stats"]["max"] == 0

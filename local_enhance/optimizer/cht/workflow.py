@@ -24,9 +24,18 @@ def freeze_study_budget(settings: dict, metadata: dict, binding: dict) -> dict:
 
 
 def validate_conditions(case: Path, study: Path, state: dict, settings: dict, raw: dict) -> None:
+    if "source_h_relaxation" in settings and (
+            state.get("mesh_kind") != "shared-tet" or state.get("cooling_mode") != "liquid"
+            or state.get("study_type") == "standalone" or not 0 < settings["source_h_relaxation"] <= 1):
+        raise ValueError("Heat-source relaxation requires a shared liquid study and a value in (0, 1].")
     if state.get("mesh_kind") != "shared-tet" and bool(state.get("flow_ports")) != (settings.get("inlet_velocity_m_s") is not None):
         raise ValueError("Specify a positive inlet speed only for a strict mesh with inlet and outlet patches.")
     solids = set(state["solids"])
+    if "relaxed_sources" in settings:
+        selected = settings["relaxed_sources"]
+        if ("source_h_relaxation" not in settings or not selected or len(set(selected)) != len(selected)
+                or not set(selected) <= solids or any(state["materials"][n]["power_W"] <= 0 for n in selected)):
+            raise ValueError("Choose distinct heat-generating solids for relaxation.")
     design, monitors = set(settings["design"]), set(settings["monitors"])
     standalone = state.get("study_type") == "standalone"
     if standalone and (design or any(settings.get(k) is not None for k in

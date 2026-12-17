@@ -24,6 +24,13 @@ if [[ ! -x .venv/bin/python ]]; then
 fi
 .venv/bin/python -m pip --disable-pip-version-check install -r requirements.txt
 .venv/bin/python -m pip --disable-pip-version-check check
+# Compile the optional bridge locally so the release never ships a host binary.
+if /usr/bin/xcode-select -p >/dev/null 2>&1 && [[ -f optimizer/apple_cholesky.c ]]; then
+  if ! /usr/bin/clang -O3 -Wall -Wextra -Werror -dynamiclib -framework Accelerate \
+      optimizer/apple_cholesky.c -o optimizer/apple_cholesky.dylib; then
+    print -u2 '可选的 Accelerate 模块编译失败，保留兼容求解路径。'
+  fi
+fi
 .venv/bin/python -B - <<'PY'
 from pathlib import Path
 import os, shutil, tempfile

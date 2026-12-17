@@ -14,7 +14,7 @@ from .conftest import COARSE  # noqa: E402
 
 
 @pytest.fixture
-def client(tmp_path, monkeypatch):
+def client(tmp_path, monkeypatch, isolated_trash):
     # write GUI runs into a temporary "cases" tree
     case_dir = tmp_path / "cases" / "coarse"
     case_dir.mkdir(parents=True)
@@ -24,7 +24,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "ROOT", tmp_path)
     server.JOBS.clear()
     server.CURRENT["id"] = None
-    return TestClient(server.app)
+    return TestClient(server.app, base_url="http://127.0.0.1:8766", headers={"Origin": "http://127.0.0.1:8766"})
 
 
 def test_index_and_static(client):
@@ -228,9 +228,10 @@ def test_tutorial_assets_served(client):
     assert "/static/tutorial.js" in html and 'id="learn-btn"' in html
     assert html.index("/static/tutorial_detail.js") < html.index("/static/tutorial_rx.js") < html.index("/static/tutorial.js")
     assert "Quick Start, Detailed Guide and workbench tour" in html
-    assert "ThegoRXCase" in client.get("/static/tutorial_rx.js").text
-    image = client.get("/static/n001-rx/recipes.png")
-    assert image.status_code == 200 and image.headers["content-type"] == "image/png"
+    assert "ThegoForcedAirExample" in client.get("/static/tutorial_rx.js").text
+    lesson = client.get("/static/tutorial_rx.js")
+    assert lesson.status_code == 200 and "javascript" in lesson.headers["content-type"]
+    assert "data-rx-zoom" in lesson.text and ".png" not in lesson.text
     assert "/static/tutorial.css" in html
     assert "ThegoGuide" in client.get("/static/tutorial_detail.js").text
     assert ".learn-header" in client.get("/static/tutorial.css").text

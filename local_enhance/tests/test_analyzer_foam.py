@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from .analyzer_reference import fixture_name, reference
 from gui.analyzer import foam
 from gui.analyzer.compare import match, subtract
 from gui.analyzer.foam_source import npz
@@ -177,13 +178,14 @@ def test_shared_grid_patch_fields_and_five_column_wall(tmp_path, stage):
 def projects():
     root = os.environ.get("THEGO_ANALYZER_FIXTURES")
     if not root:
-        pytest.skip("Requires read-only N001-RX and SiC fixture copies")
+        pytest.skip("Requires read-only example assembly and SiC fixture copies")
     return Path(root).resolve() / "projects"
 
 
-def _n001(projects, study="7e5f2712d6f8"):
-    case = projects / "N001-RX" / "cases" / "step_6ad712cd423d"
-    return case / "cht-workflow" / study
+def _study(projects, kind="study"):
+    ref = reference("thermal")
+    case = projects / fixture_name(ref["project"]) / "cases" / fixture_name(ref["case"])
+    return case / "cht-workflow" / fixture_name(ref[kind])
 
 
 def _checkpoint(folder):
@@ -192,26 +194,27 @@ def _checkpoint(folder):
 
 
 def test_ra22_native_fields_mapped_nodes_ports_and_walls(projects):
-    study = _n001(projects)
+    ref = reference("thermal")
+    study = _study(projects)
     sources = [_checkpoint(study / key) for key in ["baseline", "verify-problem2"]]
     assert [src["step"] for src in sources] == [177, 137]
     for i, src in enumerate(sources):
         metrics = foam.describe(src)["metrics"]
         assert metrics["accepted"] and metrics["input_power_W"] == 6
         assert metrics["thermal_mapping_nodes"] == 18359 and metrics["thermal_mapping_elements"] == 90119
-        assert metrics["pressure_drop_Pa"] == pytest.approx([9.9433474128, 9.9420016611][i], abs=1e-6)
+        assert metrics["pressure_drop_Pa"] == pytest.approx(ref["pressure_Pa"][i], abs=1e-6)
         assert metrics["strict_faces"] == 19389 and metrics["mother_faces"] == 6463
-        assert foam.load(src, "solid:EIC_A", "T").values.max() == pytest.approx(
-            [357.3186914143, 356.9749688002][i], abs=1e-5
+        assert foam.load(src, f"solid:{ref['chip']}", "T").values.max() == pytest.approx(
+            ref["peak_K"][i], abs=1e-5
         )
-        for key, expected in (("q_conv", [5.807872459, 5.807789121]), ("q_rad", [0.192117269, 0.192210871])):
+        for key, expected in (("q_conv", ref["convection_W"]), ("q_rad", ref["radiation_W"])):
             f = foam.load(src, "wall:all", key)
             assert len(f.values) == 6463
             assert f.values @ f.weights * 1e-6 == pytest.approx(expected[i], abs=1e-6)
         assert len(foam.load(src, "patch:Air_Duct:inlet", "p").values) == 162
     for region, field in (
-        ("body:RX_Lid_Cu", "T"),
-        ("body:EIC_A", "T"),
+        (f"body:{ref['lid']}", "T"),
+        (f"body:{ref['chip']}", "T"),
         ("fluid:Air_Duct", "T"),
         ("fluid:Air_Duct", "p"),
         ("fluid:Air_Duct", "U"),
@@ -220,26 +223,26 @@ def test_ra22_native_fields_mapped_nodes_ports_and_walls(projects):
         aligned, status, _ = match(a, b)
         d = subtract(a, aligned)
         assert status == "Exact match"
-        if region == "body:RX_Lid_Cu":
+        if region == f"body:{ref['lid']}":
             assert len(a.values) == 7796 and (d.values > 0).sum() == 2289
-            assert d.values.max() == pytest.approx(0.285897040, abs=1e-5)
-            assert aligned.values.max() - a.values.max() == pytest.approx(-0.370771643, abs=1e-5)
-        elif region == "body:EIC_A":
-            assert aligned.values.max() - a.values.max() == pytest.approx(-0.342285264, abs=1e-5)
+            assert d.values.max() == pytest.approx(ref["lid_delta"], abs=1e-5)
+            assert aligned.values.max() - a.values.max() == pytest.approx(ref["lid_peak_delta"], abs=1e-5)
+        elif region == f"body:{ref['chip']}":
+            assert aligned.values.max() - a.values.max() == pytest.approx(ref["chip_peak_delta"], abs=1e-5)
         elif field == "T":
             assert len(a.values) == 47488
-            assert [d.values.min(), d.values.max()] == pytest.approx([-0.384017876, 0.277108036], abs=1e-5)
+            assert [d.values.min(), d.values.max()] == pytest.approx(ref["range_delta"], abs=1e-5)
         elif field == "p":
             assert [a.values[551], b.values[551], d.values[551]] == pytest.approx(
-                [101262.972358, 101262.947158, -0.0252], abs=1e-5
+                ref["probe"], abs=1e-5
             )
         elif field == "U":
-            assert d.values[34924] == pytest.approx(0.00913729323, abs=1e-7)
-            assert np.linalg.norm(d.vectors[34924]) == pytest.approx(0.01338047379, abs=1e-7)
+            assert d.values[34924] == pytest.approx(ref["speed_delta"], abs=1e-7)
+            assert np.linalg.norm(d.vectors[34924]) == pytest.approx(ref["vector_delta"], abs=1e-7)
 
 
 def test_ra24_natural_and_unconverged_archive(projects):
-    root = _n001(projects, "58ea217cab23")
+    root = _study(projects, "natural")
     for path in [root / "baseline", root / "verify-problem2", next(root.glob("baseline-archive-*"))]:
         src = _checkpoint(path)
         info = foam.describe(src)
@@ -249,10 +252,11 @@ def test_ra24_natural_and_unconverged_archive(projects):
 
 
 @pytest.mark.parametrize(
-    "case_id,step,count", [("step_94dee714b7d4", 166, 1923608), ("step_0de1921a75f3", 230, 719889)]
+    "case_id,step,count", [(0, 166, 1923608), (1, 230, 719889)]
 )
 def test_ra24_sic_archive_precision_and_no_pressure(projects, case_id, step, count):
-    case = projects / "SiC 冷板" / "cases" / case_id
+    ref = reference("archives")
+    case = projects / fixture_name(ref["project"]) / "cases" / fixture_name(ref["cases"][case_id])
     src = dict(case_dir=case, folder=case / "cht", step=step, stage="legacy")
     r = next(r for r in foam.describe(src)["regions"] if r["id"] == "fluid:coolant")
     assert "p" not in {f["id"] for f in r["fields"]}

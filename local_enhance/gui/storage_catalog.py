@@ -3,12 +3,10 @@ from __future__ import annotations
 
 from contextlib import closing
 import hashlib
-from importlib import metadata
 import json
 import logging
 import os
 from pathlib import Path
-import platform
 import sqlite3
 import time
 
@@ -21,7 +19,8 @@ INPUTS = ("source.step", "inputs/*/*", "imported-boundary/*", "cht-workflow/*/st
           "cht-workflow/*/mother.msh.gz", "cht-workflow/*/operating-input", "cht-workflow/*/materials.csv",
           "cht-workflow/*/flow-inputs/*.csv", "cht-workflow/*/flow-inputs/*.json")
 SHARED = ("cht-workflow/*/mother.npz", "results/**/cad_mesh.npz", "results/**/continuous_problem*.npz")
-DOCUMENTS = ("config.json", "step.json", "results/**/config.json", "results/**/summary_problem*.json",
+DOCUMENTS = ("results/**/run_manifest.json", "cht-workflow/*/*/run_manifest.json",
+             "mechanics/*/run_manifest.json", "config.json", "step.json", "results/**/config.json", "results/**/summary_problem*.json",
              "results/**/tools*.json", "results/**/colab-return.json", "results/**/input-wall.csv",
              "cht-workflow/*/input-names.json", "cht-workflow/*/binding.json", "cht-workflow/*/conditions.json", "cht-workflow/*/stages.json",
              "cht-workflow/*/*-snapshot.json", "cht-workflow/*/*/input-snapshot.json",
@@ -72,23 +71,11 @@ def record_tools(folder, tool, start=None, *, location="Local", status="done", c
                  version=None, name="tools.json", worker=None):
     """Record actual execution. No credentials, CLI environment or connection configuration."""
     try:
-        package = hashlib.sha256()
-        for base in ("gui", "optimizer", "plugin"):
-            for path in sorted((APP / base).rglob("*.py")):
-                if not path.is_symlink() and "data" not in path.relative_to(APP).parts:
-                    package.update(path.relative_to(APP).as_posix().encode())
-                    package.update(path.read_bytes())
+        from . import provenance
         stamp = time.time()
-        runtime = {}
-        if location.lower() == "local":
-            runtime["Python"] = platform.python_version()
-            for lib in ("numpy", "scipy", "gmsh"):
-                try:
-                    runtime[lib] = metadata.version(lib)
-                except metadata.PackageNotFoundError:
-                    continue
+        runtime = provenance.environment() if location.lower() == "local" else {}
         _write(folder / name, {"tool": tool, "version": version or "Unknown",
-               "thego_build_sha256": package.hexdigest(), "location": location, "libraries": runtime,
+               "thego_build_sha256": provenance.build(), "thego_version": provenance.__version__, "location": location, "libraries": runtime,
                "started": start, "finished": stamp, "status": status, "cores": cores,
                "seconds": stamp - start if start else None, "worker_sha256": worker})
     except OSError:
@@ -179,3 +166,12 @@ def index(root, pid, force=False):
                      for key,kind,size,sha in db.execute(
                          "SELECT path,category,bytes,sha256 FROM artifact WHERE project=? ORDER BY path", (pid,))]
     return {"id": pid, "name": row[0], "refreshed": row[1], "bytes": row[2], "artifacts": artifacts}
+
+
+def invalidate(root, pid):
+    """Remove derived rows. The next project view rebuilds its index."""
+    if pid and (root / "catalog.sqlite").exists():
+        with closing(database(root)) as db, db:
+            db.execute("DELETE FROM dependency WHERE project=?", (pid,))
+            db.execute("DELETE FROM artifact WHERE project=?", (pid,))
+            db.execute("DELETE FROM project WHERE id=?", (pid,))

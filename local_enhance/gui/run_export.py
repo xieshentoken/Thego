@@ -94,6 +94,8 @@ def build_run_zip(summary_file: Path, case_config: Path) -> tuple[Path, str]:
             if key != "log" and run / name in entries:
                 summary["files"][key] = str((run / name).relative_to(root))
         add_json(run / summary_file.name, summary)
+        for name in ("run_manifest.json", "tools.json"):
+            add_file(folder / name, run / name, required=False)
         label = run_names(folder).get(mode)
         if isinstance(label, str) and label:
             add_json(run / NAMES, {mode: label})

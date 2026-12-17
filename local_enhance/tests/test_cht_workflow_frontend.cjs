@@ -52,7 +52,7 @@ test("Runs preserve separate projects, cases, studies and archived attempts in s
 test("Runs show optimisation stage titles for automatic study names and preserve named records", () => {
   const history = fs.readFileSync(path.join(__dirname, "../gui/static/run_history.js"), "utf8");
   const { entryLabels } = vm.runInNewContext(history + "\nRunHistory");
-  const study = "266fc8d6e392";
+  const study = "0011223344bb";
   const problem1 = { study, mode: "problem1", run: `cht-${study}-problem1`, name: `cht-${study}-problem1` };
   const problem2 = { study, mode: "problem2", run: `cht-${study}-problem2` };
   assert.equal(entryLabels(problem1).title, "Problem 1 · Thego optimisation");

@@ -23,11 +23,11 @@ def encode(v):
     return dict(dtype=dtype, width=1 if v.ndim == 1 else v.shape[1], base64=b64encode(raw).decode("ascii"))
 
 
-def display(info, plots):
+def display(info, plots, *, encoder=encode, statistics=None, per_role=None):
     out = info.copy()
     for role, f in plots.items():
         data = {
-            key: encode(getattr(f, key))
+            key: encoder(getattr(f, key))
             for key in ("xyz", "ids", "values", "vectors", "triangles", "samples", "points", "displacement")
             if getattr(f, key) is not None
         }
@@ -36,9 +36,11 @@ def display(info, plots):
             location=f.location,
             unit=f.unit,
             vectorUnit=f.vector_unit or f.unit,
-            stats=stats(f),
+            stats=per_role[role] if per_role is not None else (
+                statistics if statistics is not None and role == "a" else stats(f)
+            ),
             note=f.note,
-            extras={key: encode(v) for key, v in f.extras.items()},
+            extras={key: encoder(v) for key, v in f.extras.items()},
             offset=info.get("offset"),
         )
     return out

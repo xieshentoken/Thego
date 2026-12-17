@@ -1,4 +1,16 @@
-# Spatially Varying Thermal-Conductivity Optimisation Workbench — v0.04
+# Spatially Varying Thermal-Conductivity Optimisation Workbench — v0.8.1
+
+## Local access and repeatable runs
+
+The release version is defined in `optimizer.__version__`. The workbench serves the same value in the title bar and OpenAPI. For the tested macOS Python 3.12 environment install `requirements-macos.lock` or `requirements-dev.lock` for tests. The unpinned requirement lists describe compatibility. For Colab CPU use `requirements-colab.lock` with Python 3.13 in an isolated runtime. The worker needs gmsh and system libGLU when it meshes STEP. A CHT worker also needs native OpenFOAM v2512. Thego reports the actual cloud environment and leaves an existing session's packages unchanged.
+
+Open the launcher's loopback URL directly. Host and port must match the listener. Writes need a matching Origin or a same-origin Referer. For a trusted non-browser client without either header, set a random session secret of at least 32 ASCII characters in `THEGO_LOCAL_TOKEN` before launch and provide the same value in `X-Thego-Token`. Keep it out of URLs, files and logs. Storage migration and plugin operations may require additional checks. Body limits including multipart overhead are 65 MiB for STEP, 2 MiB for operating/material uploads, 1026 MiB for a mesh pair, 257 MiB for a Run ZIP, 64 GiB for a project archive and 16 MiB otherwise. Existing per-file checks still apply.
+
+Choose **Runs → More → Provenance** for optimisations and CFD checkpoints. Structural analyses have a direct **Provenance** action. New runs store a submission fingerprint, execution information and selected artifact hashes in `run_manifest.json`. Source hashes describe the inputs and outputs at execution time, before any portability edits to exported JSON. A returned cloud bundle can still have a failed thermal audit. Older results show available records and Unknown for absent information. ZIP import preserves these records without changing the original run. Checksums are for comparison and do not certify the origin of imported archives.
+
+In Mechanics, after changing the stress-free temperature, reload STEP properties. Frozen CTE defaults to a secant rebased at the new reference and evaluated at the saved freeze temperature. Instantaneous curves are integrated over that interval. Select **Keep original value** only for a constant approximation. A changed reference invalidates a previously converted card until reimported. Existing saved calculations remain unchanged.
+
+The coolant adapter still rejects fits exceeding 0.5% sampled relative error. Use a narrower validated range that covers the full operating path or explicitly freeze the property. Do not extrapolate a table.
 
 ## Projects and saved results
 
@@ -48,17 +60,38 @@ including APFS shared blocks. They do not predict the space a deletion would rel
   field within 0.0001 K and the energy balance. A transfer can be valid even when
   the design failed its temperature or volume objective.
 
-In **Storage settings**, enter a new absolute directory under an existing trusted
-parent. The next managed launch copies the complete data volume, verifies the file
-tree and switches the data-root pin only on success. Finish all work, including
-CLI runs, before restarting. The previous volume is retained. On failure see
-`.command-state/storage-copy.log`. The pin at `.command-state/data-root.json`
+Open **Storage → Settings → Data location** in the locally launched workbench.
+On macOS, **Choose folder…** selects a trusted parent and appends `Thego Data`.
+You can also enter the absolute path of a new directory. Check the final path.
+The destination must support symbolic links and have space for the full logical
+copy. Folder selection and **Check migration** do not schedule a move.
+
+Save edits and finish all jobs, including CLI runs. Check permissions, capacity,
+file counts and job state with **Check migration**. A successful check is valid
+for ten minutes. **Restart & migrate…** requires a separate confirmation.
+The launcher stops the application, checks the destination again, copies the
+managed stores (including workspace and private connection settings), and
+compares SHA-256 inventories, links, project membership and run counts.
+Preflight reports OpenFOAM processor uniform links whose shared time folder
+is missing. Those links are preserved verbatim and checked on both sides.
+Other broken or external links block migration.
+The project index and transient cache are rebuilt as needed. QA is separate.
+Progress includes copying, hashing and verification. Brief reconnects are normal.
+Keep both disks attached. Reload the workbench after the startup check.
+
+The original stays in place. A failed copy or startup restores the old selection.
+A partial target is retained for inspection. Retry with a new folder. If interrupted,
+reopen via `launch.command` to recover the original location, then check Storage
+and `.command-state/storage-copy.log`. The older **On next launch** option
+schedules an offline copy without the interactive restart monitor.
+Spotlight privacy exclusions are managed separately in macOS.
+The pin at `.command-state/data-root.json`
 must match the new volume's `.thego-data.json`. A missing or changed volume
 stops launch. Keep an independent backup of the data and this pin.
 
 For an offline move from the application directory, stop the managed service,
-run `.venv/bin/python -m gui.storage_root copy "/Volumes/Work/Thego Data"`, then
-`.venv/bin/python -m gui.storage_root activate "/Volumes/Work/Thego Data"`.
+run `.venv/bin/python -m gui.storage_root copy "${THEGO_DEST:?Set THEGO_DEST to a new data directory}"`, then
+`.venv/bin/python -m gui.storage_root activate "${THEGO_DEST:?Set THEGO_DEST to a new data directory}"`.
 Use `init` instead of `copy` to create an empty volume for an import.
 `THEGO_DATA_ROOT` selects an initialized volume for one process. To roll back,
 stop the service and activate the previous initialized volume. Reconcile newer
@@ -155,7 +188,7 @@ tests/                        pytest suite
 ## Quick start
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.lock
 
 # Python reference backend (no OpenFOAM needed)
 .venv/bin/python -m optimizer.run --config cases/demo_heatsink_3d/config.json --mode problem1
@@ -195,14 +228,13 @@ Server output goes to `local_enhance/.command-state/server.log`.
 You can also run the original entry point from `local_enhance/`.
 
 ```bash
-.venv/bin/pip install -r requirements.txt     # adds fastapi + uvicorn
+.venv/bin/pip install -r requirements-macos.lock
 .venv/bin/python -m gui                       # opens http://127.0.0.1:8765
 ```
 
 The GUI is a local single-page app: FastAPI on the back end and plain HTML/CSS/JS on the front
 end, with no build step and no CDN. It works offline.
 
-![Workbench, light theme](gui/screenshots/workbench-light.png)
 
 * **Sidebar:** brand, case, question and numbered parameter sections, with the single primary
   action, *Run*, at the bottom. Pick a case, switch between Problem 1 and Problem 2, and edit
@@ -284,7 +316,6 @@ The spec's numbering is referenced in comments throughout `gui/static/app.css` a
 * **Fonts:** no fonts are downloaded. Install Newsreader, Inter and JetBrains Mono locally for the
   exact look; otherwise the stack falls back to system fonts.
 
-![Live run with the floating bar](gui/screenshots/live-run.png)
 
 ### Learning the tool (for new users)
 
@@ -298,16 +329,9 @@ The spec's numbering is referenced in comments throughout `gui/static/app.css` a
   indicators, convergence, layout, slice and verified summary. **Reload current case** restores
   the saved settings.
 * **Detailed Guide** contains 15 illustrated chapters on the models and equations, followed by
-  **N001-RX case study**. Both opening chapters link directly to the case. Select a case step or
-  use the arrows, click a screenshot to enlarge it and press `Esc` to return to the same step.
-  The ten steps use 13 local workbench captures and saved results. They cover STEP import, the
-  forced-air and radiation baseline, the Problem 1 precheck and the two Problem 2 recipe sets.
-  Step 4 lets you practise a 1% reduction in copper temperature rise using saved reference peaks.
-  The 83.577 °C limit passes the uniform temperature screen. A final Problem 1 volume needs a new
-  solve. Reusing the archived 5% study retains its saved target.
-  The earlier coupled verification covers the three-grade layout. The two five-grade comparisons
-  use a frozen wall. Reading the case and moving the example slider leave project data unchanged
-  and submit no jobs.
+  **an illustrative case study**. Follow the STEP setup, compare fields and try the
+  temperature precheck. The guide uses illustrative values and runs entirely offline.
+  It makes no changes to your projects and submits no jobs.
 * **ⓘ help:** next to every parameter, results tile and panel. Each explains in plain language
   what the item is, its typical values, and what changing it does. A test checks that every field
   has help text.
@@ -319,11 +343,8 @@ current iteration.
 ### Manage saved results
 
 Open **Runs** in the top bar. **Rename** changes the run's display name. Its path and the case
-name stay the same. **Delete** moves its saved files to `.run-trash/`. Other runs and the parent
-case stay available. Each trash entry has a `restore.json` with the original summary path and name.
-To restore a dedicated run folder, move `files` to the original run folder path (the parent of
-the summary in `restore.json`). For a shared folder, move the result files alongside the
-existing files there and use **Rename** to restore the saved display name.
+name stay the same. **Delete** previews the saved result files and moves them to macOS Trash.
+In shared result folders the other mode and shared inputs stay available.
 
 Choose **Export ZIP** beside a run to download its configuration, fields, convergence history and
 available VTK, log and transient files. STEP archives include the original STEP, its preview data,
@@ -348,10 +369,19 @@ from the saved fields without a new solve. The upload limit is 256 MiB per ZIP.
 ### Manage cases
 
 Use **Rename case** beside the case selector to change the display name. The case ID and the paths
-to its source files and saved runs stay the same. **Delete case** moves the case folder to
-`.case-trash/<case-id>--<suffix>/`. Its local STEP copy and saved runs move with it. The workbench
-blocks deletion while that case is running. To restore it, move the folder back to `cases/<case-id>/`
-and refresh the workbench.
+to its source files and saved runs stay the same. **Delete case** previews the case folder, local STEP, results,
+CHT files and associated completed local Colab jobs. Connection settings stay in place.
+To remove an entire project including its local snapshots, open **Storage → Projects → ••• →
+Delete project**. Restore an archived project before editing it. Active or unresolved jobs
+block removal. **Storage → Unused files** lists old internal trash and orphaned terminal
+Colab caches for individual review.
+
+**Move to Trash** sends a single named folder to the macOS system Trash.
+If macOS refuses the operation the workbench rolls back. No permanent deletion is attempted.
+To recover a folder, use **Put Back** in Finder, then **Storage → Unused files → Refresh →
+Restore**. Keep the folder and Restore.json intact. Restore a parent project or case first.
+Recovered legacy files go into a visible Recovered folder in Thego Data.
+Conflicting files are never overwritten. Disk space remains occupied until you empty Trash.
 
 ### STEP cases
 
@@ -441,8 +471,7 @@ This template imports constant materials globally. The separate **Import materia
 in STEP parts fills the bound CFD regions of one setup.
 
 **Table templates** provides six CSV headers. Select several files together or a flat ZIP
-with the exact filenames. See the [worked examples](../SPEC.md#csv-examples) and
-[importable test ZIP](../qa/materials-v2/material_library.zip). Use `materials.csv` for
+with the exact filenames. See the [worked examples](../SPEC.md#csv-examples) to prepare your own CSV tables. Use `materials.csv` for
 identity and constants, `properties.csv` for measured points and `correlations.csv` for
 formulas. Optional files cover plasticity, composite references and sources. Temperatures
 use `T_K` or `T_C`. For a coolant concentration grid use `mass_fraction` or `volume_fraction`
@@ -696,7 +725,7 @@ the pinned OpenFOAM v2512 image and ParaView's `pvpython` for the result fields.
 #### Strict-grid OpenFOAM verification
 
 In **Configure STEP → OpenFOAM verification workflow**, bind the matching OpenFOAM v2512 mesh
-archive and Gmsh 2.2 mother `.msh.gz`. The strict-grid archive has the R4 layout
+archive and Gmsh 2.2 mother `.msh.gz`. The strict-grid archive has the region layout
 `case/constant/<region>/polyMesh/` with one fluid region. The mother mesh supplies the solid
 tetrahedra for Thego. Both meshes must identify the STEP regions by name. The binding report
 records the input checksums and mesh sizes.
@@ -722,7 +751,7 @@ using the bound inlet area, imposes the ambient inlet temperature, and sets the 
 pressure. The remaining exterior wall is isothermal and no-slip. Both configurations
 support fvDOM radiation. With radiation enabled, the duct openings exchange radiation
 with black surroundings at the specified ambient temperature.
-The R4 auxiliary heat source contributes to heat balance even when it is outside the junction
+The auxiliary heat source contributes to heat balance even when it is outside the junction
 monitor list. Composite settings come from the saved STEP case.
 
 The toolbar shows the active stage and the latest OpenFOAM iteration reported in the solver
@@ -749,7 +778,7 @@ If Problem 1 stops at precheck or its final design exceeds the junction target, 
 The diagnosis records the saved temperature limit, peak, amount above the limit and stop
 reason. The copper and best uniform fields come from the study's frozen-wall FEM.
 For a missed final target, the diagnosis also shows the closest eligible iteration and
-links to the saved final design. Legacy R4 records identify the historical FEM precheck
+links to the saved final design. Legacy records identify the historical FEM precheck
 peak and link separately to the archived OpenFOAM copper and maximum-loading test fields.
 
 The **OpenFOAM study** section on the results page shows both solvers' stage statuses and the
@@ -809,6 +838,19 @@ aliases, or **more records** for other attempts. When selecting B, **Suggested**
 identifies candidates from A's study and solver. Use **Check match** for the
 actual field and selected geometry before subtracting.
 
+The **•••** menu on a local OpenFOAM study opens **Convergence diagnostics**,
+**Hide study** or **Delete study…**. **Accepted only** filters individual results
+using their own review status. Choose **Hidden studies → ••• → Show study** to
+reverse a hide. Visibility is stored under workspace/analyzer-studies. Changed
+results become visible again. Hiding never alters a field, link or saved audit.
+
+Deletion applies to the entire study, including stages outside the current filter.
+Only explicitly unverified studies without protected dependencies are eligible.
+The size preview lists any current binding and preparation records that will move
+with the study. Confirmation expires in five minutes. **Move to Trash** uses macOS
+Trash. To restore, use Finder **Put Back**, then **Storage → Unused files → Restore**.
+A newer binding or occupied path will block restoration to avoid overwriting work.
+
 The optional `preview` digest in `GET /api/analyzer/sources` links to
 `GET /api/analyzer/source/{id}/surface/{digest}`. The display packet starts
 with little-endian uint32 vertex and face counts, followed by normalized
@@ -818,9 +860,17 @@ a thumbnail. Saved study, export and field formats are unchanged.
 
 ### Analyzer navigation and field help
 
-Hover over a Scope or Quantity option or move through the menu with the
-keyboard to read its description in the picker footer. Browsers without
-customisable selects use native tooltips. The amber **!** beside opacity
+Hover over a Field or Display control, focus it with the keyboard, or tap
+its **ⓘ** button for help. Escape dismisses the explanation. In Scope,
+Quantity, Overlay and Observation side, preview the highlighted option
+in the menu footer before applying it. Previewing keeps the current plot.
+The colour map and overlay describe separate quantities. Principal axes
+are unsigned lines. Their colours show sign and their lengths scale with
+absolute principal values. Non-unique axes are suppressed. In Difference
+mode the axes come from the tensor difference σB − σA. For vector
+magnitudes the colour shows ‖vB‖ − ‖vA‖, while arrows show vB − vA.
+
+The amber **!** beside opacity
 opens result notices. Escape or a click outside closes them. Load errors
 remain visible. Exported reports retain the notices.
 
@@ -881,6 +931,12 @@ libraries). For a full CHT study, install native OpenFOAM v2512 in the same runt
    and fill in the study conditions. The job starts with the OpenFOAM baseline and continues
    through both optimizations and their OpenFOAM verification stages. Accepted stages of the
    same study can be reused.
+   For an original shared STEP study with one liquid circuit, choose **OpenFOAM baseline only**
+   after binding the mesh. Confirm the monitored solids, runtime and iteration limit in Configure STEP.
+   Each region must pass checkMesh. Thego sends the bound mesh, operating data and material
+   snapshots, runs only the baseline on native v2512 and checks the returned mesh, monitored
+   peak and heat balance. The original STEP stays on this machine. Use a fresh study if a baseline
+   already exists. A returned checkpoint that fails convergence remains unverified.
 3. Click **Run on Colab** to submit. The sidebar tracks uploads, iterations and result downloads.
    **Cancel job** requests a stop at the next supported boundary. If the connection drops, use
    **Reconnect** to continue following the same job. Keep the named runtime alive until its results
@@ -888,6 +944,111 @@ libraries). For a full CHT study, install native OpenFOAM v2512 in the same runt
 4. Open the returned entries from **Runs**. CFD entries show their study, checkpoint and OpenFOAM
    audit, and open the 3D view once ParaView has indexed their fields. Design entries show Thego's
    optimization results. The existing **Run** button starts local runs.
+
+#### Shared liquid solver settings and verification
+
+For shared liquid studies, **Advanced solver settings → Heat-source relaxation (h)** sets the
+enthalpy equation relaxation for heat-generating solids only. The default of 1 preserves
+existing dictionaries. A smaller positive factor can damp oscillations. Verification copies
+the baseline dictionaries. **Relaxation regions** can restrict damping to selected heat
+sources independently of the temperature monitors. Changing the factor requires a new study. Convergence criteria
+and the power, conductivity and flow rate stay unchanged.
+
+After the shared baseline passes, run both Thego optimizations from the study. Under **Cloud
+task**, select **OpenFOAM · Verify Problem 1** or **OpenFOAM · Verify Problem 2** and choose
+**Run on Colab** for each design separately. Verification sends the saved baseline fields,
+mesh, material and operating data, and the selected distribution to the named runtime.
+It requires OpenCFD v2512 with matching development and source packages and a C++ build
+toolchain. Each returned result is checked against the original mesh, distribution, reported
+temperature and solver history. Check the design constraint separately from convergence.
+
+Shared v2512 monitor writes follow absolute iteration numbers. For example, after a
+restart at 222, the first five samples are 230 through 270. The residual check still
+requires 50 completed new iterations. The pressure check requires a second stable window.
+
+For an isolated shared liquid verification started with the older, offset sampling
+logic, keep its runtime connected. Start the local companion with
+`python -m gui.verification_recovery "<isolated data root>" <job-id>` and open
+`http://127.0.0.1:18768/`. **Save checkpoint and stop** checks the current monitors,
+original inputs and runtime before requesting a write. Wait for reconstruction. If
+the old worker reports the missing terminal window, **Re-audit and return** checks
+the saved solution in the same Colab session, downloads verified chunks and indexes
+the fields. The original job record is retained in `before-reaudit.json`. A paused
+transfer can resume from the same page. Keep the workbench and runtime connected
+until the returned result is visible. This procedure requires the original accepted
+copper baseline and an intact verification directory on Colab.
+
+**Accept peak drift for optimisation** applies only when peak drift is the sole failed
+check at the iteration limit. It records the decision and input hashes separately. The CFD
+audit stays unverified. Both optimizations retain the original replay, energy and sensitivity
+checks. A shared liquid particle material inherits missing conductivity, diameter and
+interface resistance from the frozen material configuration, preserving part overrides.
+
+On macOS, the optional Accelerate sparse Cholesky solver applies to linear, steady FEM
+replay and optimisation with a bound material recipe. From this directory, build it with
+`clang -O3 -Wall -Wextra -Werror -dynamiclib -framework Accelerate optimizer/apple_cholesky.c -o optimizer/apple_cholesky.dylib`.
+The workbench selects Accelerate automatically for these systems on macOS when the
+library is installed. A missing library falls back to SuperLU. Set
+`THEGO_STEADY_CHOLESKY=0` to use SuperLU or `1` to require the library on macOS.
+Restart after changing this setting. Symmetry and residual checks remain mandatory
+for Accelerate forward and adjoint solves. The Colab OpenFOAM solver is unchanged.
+
+#### Accelerated Linux CPU jobs
+
+In a dedicated Ubuntu 24.04 x86-64 High-RAM Colab runtime, prepare the usual Thego
+Python dependencies and run `bash prepare_colab_cpu.sh --openfoam` with the script
+from `solver/`. Omit the flag if the OpenCFD v2512 runtime and development files are
+already installed. The script installs native packages, builds a separate CalculiX 2.21
+binary from hash-checked source and tests a loaded tetrahedron before enabling the
+binary. It keeps the distribution's `ccx` and reuses a checked build in the same VM.
+No packages are installed automatically when a case is submitted.
+
+The existing **Run on Colab** path records effective CPU and memory limits, elapsed
+and CPU seconds, and separate high-water RSS readings for the worker and completed
+children. Child RSS measures the largest individual process. Cloud jobs expose
+these records in `performance`. The returned CalculiX receipt includes the selected
+solver and binary hash. Old receipts still open. No project conversion is required.
+
+- For steady linear STEP FEM with a frozen wall, the worker prefers the measured
+  oneMKL PARDISO combination on Linux x86-64 with at least eight available CPUs
+  and 8 GiB free. CHOLMOD is the next candidate, with SuperLU for compatibility.
+  Both primal and transpose solves use the original matrix to check residuals.
+  Nonlinear, transient and macOS calculations retain their previous paths.
+  Set `THEGO_LINUX_FEM=superlu` in the runtime to reproduce the old path.
+- For a shared liquid verification the worker keeps the baseline partition.
+  The 6- and 8-rank splits exceeded the 0.01 K per-source comparison limit at
+  iteration 230 on the full-size test model, so neither split can be enabled for cloud jobs.
+  It retains the bound baseline and original checkpoint. Identical triangular
+  interfaces with zero offset can exchange values by vertex identity when all
+  MPI ranks agree. The optimization is scoped to the job's solver executable and
+  a checked OpenCFD v2512 source revision. Other mappings use OpenFOAM's normal
+  face search. Set `THEGO_VERIFY_RANKS=original` and `THEGO_EXACT_MAP=0`
+  before submission to reproduce the previous build and partition.
+- For a single linear static step, the cloud worker checks the optional
+  `ccx-pardiso` executable and its hash. Other load histories and unsupported
+  solvers keep the original `ccx`. Set `THEGO_CCX_ENGINE=default` for the
+  original solver. A failed running solve is reported without automatically
+  launching a second job. The worker transfers the deck and results in
+  8 MiB chunks, verifies checksums and enforces a 4 GiB expanded result limit.
+
+#### Resume a shared liquid baseline on Colab
+
+For **OpenFOAM baseline only**, Thego reserves part of the smaller of the solver limit
+and remaining job time to write the fields, reconstruct the global mesh solution and
+package the restart. If a slow iteration overruns the solver limit, it tries the last
+complete periodic write common to all ranks. Keep the Colab session connected until
+**Checkpoint saved** appears. An expired VM, cancellation, or failure before any usable
+write can leave no restart. A progress counter alone cannot recover a previous job.
+
+Select the same case and study. Under **Checkpoint saved**, set **Hours** for the
+next segment and click **Resume from N**. The new Colab job uses the saved fields
+and original numerical inputs, with the original iteration allowance per segment.
+It can run on a newly configured v2512 session. Thego checks the STEP, mesh files,
+partition, materials, operating data, field headers and checksums. Changes to those
+inputs require a fresh baseline. Each segment collects a fresh convergence window.
+Only the final audited checkpoint enters **Runs**. The saved restart remains under
+`.colab-state/<job>/restart.zip`. **Reconnect** follows the same interrupted transfer.
+**Run on Colab** starts over if you confirm the fresh run.
 
 The local job records and connection settings live in `.colab-state/`. Authentication stays in
 the Colab CLI. Workbench inputs are uploaded to the named runtime for execution, where they use the
@@ -1170,7 +1331,9 @@ The spatial temperature field is shown at the verified peak step, and the VTK in
 * **Transient air side.** The frozen exterior `T_ref(x)` includes the steady bulk-air rise computed
   from the nominal `Q_chip`. This rise applies from t = 0, so early on the warm air heats a cold
   sink. The energy balance stays exact within the model, but early-time temperatures are slightly
-  pessimistic. A time-dependent `T_ref(t)` is not implemented.
+  pessimistic. For the pulsed example at 30% uniform diamond the peak was 430.060 K with
+  the nominal rise and 428.238 K without it. This 1.822 K sensitivity applies to that example
+  only. A time-dependent `T_ref(t)` is not implemented.
 * **Transient memory.** The adjoint stores every time level: (steps + 1) × cells doubles. A warning
   is logged above about 400 MB. Checkpointing is not implemented.
 * **OpenFOAM + κ(T)/c_p(T)** is rejected. Use the Python backend for temperature-dependent properties.

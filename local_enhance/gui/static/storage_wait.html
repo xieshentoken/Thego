@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thego · Storage</title>
+<style>
+body{background:#faf9f7;color:#223c5b;font:15px/1.5 system-ui;margin:18vh auto;padding:24px;max-width:32rem}
+h1{font:600 26px Georgia,serif}progress{width:100%;accent-color:#223c5b}p{overflow-wrap:anywhere}
+</style>
+<h1>Thego · Data migration</h1>
+<progress aria-label="Data migration"></progress>
+<p role="status">Checking migration progress…</p>
+<script>
+async function poll(){
+  const status=document.querySelector("p"),bar=document.querySelector("progress");
+  try{
+    const response=await fetch("/api/storage/migration/status",{cache:"no-store",signal:AbortSignal.timeout(4000)});
+    if(!response.ok)throw Error();
+    const data=await response.json();
+    if(!data.id||["done","failed"].includes(data.stage)){location.reload();return;}
+    status.textContent=data.stage+" · "+data.target;
+    if(data.size)bar.value=Math.min(.99,(data.bytes||0)/(3*data.size));
+  }catch{status.textContent="Waiting for Thego to restart…";}
+  setTimeout(poll,1200);
+}
+poll();
+</script></html>

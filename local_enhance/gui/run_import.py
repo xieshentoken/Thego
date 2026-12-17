@@ -144,6 +144,11 @@ def stage_case(archive: ResultArchive, dest: Path, fallback_name: str) -> tuple[
             atomic_json(folder / "config.json", run_config)
             if is_step:
                 archive.copy(run.parent / RUN_MESH, folder / RUN_MESH)
+            for name in ("run_manifest.json", "tools.json"):
+                if run.parent / name in archive.files:
+                    archive.copy(run.parent / name, folder / name)
+            from . import provenance
+            provenance.read(folder)
             if run.parent / NAMES in archive.files:
                 labels = archive.json(run.parent / NAMES)
                 atomic_json(folder / NAMES, {key: text for key, text in labels.items()

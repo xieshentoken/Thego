@@ -1,7 +1,6 @@
 """Freeze Thego inputs and publish validated Colab results in their original case."""
 from __future__ import annotations
 
-from copy import deepcopy
 from hashlib import sha256
 import math
 import re
@@ -14,34 +13,21 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from fastapi import HTTPException
 
 from optimizer.cad_mesh import METADATA, RUN_MESH, SOURCE
-from optimizer.cad_setup import CadPart
 from optimizer.cht.binding import MESH_FILES
 from optimizer.cht.optimization import has_junction_target, junction_limit
 from optimizer.cht.step_materials import snapshot as material_snapshot
 from optimizer.cht.workflow import STAGES, freeze_study_budget, validate_conditions
 from optimizer.colab_packet import file_hash, json_bytes, pack, unpack
-from optimizer.config import DEFAULTS
 
 from .cases import atomic_json, case_config_path, read_case_config
 from .cht_results import POSTPROCESSOR, pvpython
 from .cht_workflow import DiamondOptimization, baseline_config, diamond_controls
+from .colab_snapshot import SNAPSHOTS, freeze_config
 from .projects import ProjectStore
 from .run_history import ARTIFACTS, MODES, find_run, read_checkpoint
 
-SNAPSHOTS = ("config-snapshot.json", "conditions.json", "materials-snapshot.json")
 WORKER_SOURCE = Path(__file__).resolve().parents[1] / "optimizer"
 CFD_STAGES = tuple(stage for stage in STAGES if stage not in MODES)
-
-
-def freeze_config(raw: dict) -> dict:
-    # Material supplements are already resolved into numeric fields. Do not send
-    # profile IDs, connection details or other workbench-only extensions.
-    config = {key: deepcopy(value) for key, value in raw.items() if key in DEFAULTS or key in ("name", "cad")}
-    if config.get("cad"):
-        for part in config["cad"]["parts"].values():
-            for key in part.keys() - CadPart.model_fields.keys():
-                del part[key]
-    return config
 
 
 def study_inputs(case: Path, study: Path, conditions: dict | None, *,
@@ -51,7 +37,7 @@ def study_inputs(case: Path, study: Path, conditions: dict | None, *,
         verify_branch(study.resolve())
     binding = read_case_config(study / "binding.json")
     if binding.get("mesh_kind") == "shared-tet":
-        raise ValueError("Shared STEP mesh studies run locally. Colab requires a strict OpenFOAM mesh.")
+        raise ValueError("Shared STEP mesh studies run locally or with OpenFOAM baseline only.")
     meta = read_case_config(case / METADATA)
     if file_hash(case / SOURCE) != binding["source_sha256"] or meta.get("sha256") != binding["source_sha256"]:
         raise ValueError("The STEP source changed. Bind matching meshes first.")
@@ -116,12 +102,24 @@ def study_inputs(case: Path, study: Path, conditions: dict | None, *,
 
 
 def prepare_inputs(case: Path, directory: Path, job: dict, raw: dict | None, study: Path | None,
-                   conditions: dict | None, *, optimization: DiamondOptimization | None = None, recipe=None) -> None:
+                   conditions: dict | None, *, optimization: DiamondOptimization | None = None, recipe=None, parent=None) -> None:
     files = {}
     if (case / METADATA).is_file():
         files[f"case/{METADATA}"] = case / METADATA
         job["geometry"] = read_case_config(case / METADATA)["sha256"]
-    if study:
+    if job["identity"].get("scope") == "shared-verify":
+        from .colab_verification import verification_inputs
+        frozen, inputs = verification_inputs(case, study, job["identity"]["mode"])
+        job.update(frozen)
+        files.update(inputs)
+    elif job["identity"].get("scope") == "shared-baseline":
+        from .colab_shared import baseline_inputs
+        if not study or not conditions:
+            raise ValueError("Missing shared baseline conditions.")
+        frozen, inputs = baseline_inputs(case, study, conditions, optimization)
+        job.update(frozen)
+        files.update(inputs)
+    elif study:
         frozen, inputs = study_inputs(case, study, conditions, optimization=optimization, frozen=job["identity"].get("scope") == "frozen")
         job.update(frozen)
         files.update(inputs)
@@ -145,10 +143,19 @@ def prepare_inputs(case: Path, directory: Path, job: dict, raw: dict | None, stu
             job["recipe_source"] = parent["continuous_design"]["sha256"]
             files["case/recipe-parent.json"] = json_bytes(parent)
             files.update({f"case/{name}": source for name, source in sources.items()})
-    pack(directory / "input.zip", job["identity"], files)
+    if job["identity"].get("scope") == "shared-baseline":
+        from .colab_restart import pack_shared
+        packet = pack_shared(directory, job, study, files, parent)
+    else:
+        packet = pack(directory / "input.zip", job["identity"], files)
+    job["packet_files"] = {name: item["sha256"] for name, item in packet["files"].items()}
     with ZipFile(directory / "worker.zip", "w", compression=ZIP_DEFLATED) as runner:
         for path in sorted(WORKER_SOURCE.rglob("*.py")):
             runner.write(path, path.relative_to(WORKER_SOURCE.parent).as_posix())
+        if job["identity"].get("scope") == "shared-verify":
+            for name in ("build.sh", "read_design_alpha.H"):
+                path = WORKER_SOURCE / "cht/native" / name
+                runner.write(path, path.relative_to(WORKER_SOURCE.parent).as_posix())
 
 
 def check_origin(root: Path, job: dict) -> tuple[Path, Path | None]:
@@ -175,7 +182,7 @@ def stage_record(study: Path, stage: str, result: dict) -> None:
     atomic_json(path, phases)
 
 
-def check_cfd(stage: str, work: Path, study: Path, records: dict) -> dict:
+def check_cfd(stage: str, work: Path, study: Path, records: dict, *, resume_from=0) -> dict:
     audit = read_case_config(work / "audit.json")
     settings = records["conditions.json"]
     binding = read_case_config(study / "binding.json")
@@ -183,7 +190,22 @@ def check_cfd(stage: str, work: Path, study: Path, records: dict) -> dict:
         raise ValueError("A recovered save requires its continuation study.")
     expected = {"mesh_sha256": binding["mesh_sha256"], "conditions": settings,
                 "materials": records["materials-snapshot.json"]}
-    if read_case_config(work / "input-snapshot.json") != expected or audit.get("mesh_sha256") != binding["mesh_sha256"]:
+    shared = binding.get("mesh_kind") == "shared-tet"
+    start = resume_from
+    verification = shared and stage in ("verify-problem1", "verify-problem2")
+    if verification:
+        from .colab_verification import validate_writeback
+        start = validate_writeback(work, study, stage, binding, settings, audit)
+    elif shared:
+        if stage != "baseline":
+            raise ValueError("Unexpected shared return.")
+        expected["operating"] = read_case_config(study / "operating.json")
+    expected_checks = {"energy_balance", "residuals", "steady_peaks"}
+    if shared and binding.get("has_ports"):
+        expected_checks.update(("mass_balance", "steady_pressure"))
+    elif binding.get("flow_ports"):
+        expected_checks.add("duct_flow")
+    if (not verification and read_case_config(work / "input-snapshot.json") != expected) or audit.get("mesh_sha256") != binding["mesh_sha256"]:
         raise ValueError("The returned OpenFOAM input differs from the submitted study.")
     if stage == "verify-problem1" and settings.get("copper_rise_reduction_percent") is not None:
         limit = junction_limit(settings, read_case_config(study / "baseline/audit.json"))
@@ -194,9 +216,10 @@ def check_cfd(stage: str, work: Path, study: Path, records: dict) -> dict:
                 settings["budget_mm3"], settings["design_parts_mm3"]):
             raise ValueError("The returned OpenFOAM verification used a different diamond budget.")
     iteration, peak, checks = audit.get("iteration"), audit.get("peak_K"), audit.get("checks")
-    if (type(iteration) is not int or not 0 < iteration <= settings["iterations"]
+    if (type(iteration) is not int or not start < iteration <= start + settings["iterations"]
+            or audit.get("resume_from_iteration", 0) != resume_from
             or type(peak) not in (int, float) or not math.isfinite(peak) or peak <= 0 or not isinstance(checks, dict)
-            or set(checks) != ({"energy_balance", "residuals", "steady_peaks"} | ({"duct_flow"} if binding.get("flow_ports") else set()))
+            or set(checks) != expected_checks
             or not all(type(value) is bool for value in checks.values())
             or audit.get("accepted") is not all(checks.values())):
         raise ValueError("The returned OpenFOAM audit is incomplete or inconsistent.")
@@ -208,9 +231,13 @@ def check_cfd(stage: str, work: Path, study: Path, records: dict) -> dict:
         mesh = Path("constant") / region / "polyMesh"
         for name in set(MESH_FILES) - {"boundary"}:
             if file_hash(work / mesh / name) != file_hash(study / "mesh" / mesh / name):
-                raise ValueError(f"The returned strict mesh changed in region {region}.")
+                kind = "shared" if shared else "strict"
+                raise ValueError(f"The returned {kind} mesh changed in region {region}.")
     if stage == "baseline" and not all((work / name).is_file() for name in ("wet-wall.csv", "frozen-wall.npz")):
         raise ValueError("The returned baseline is missing its frozen wall transfer.")
+    if shared:
+        from .colab_shared import verify_audit
+        verify_audit(work, binding, expected, audit)
     if stage == "baseline" and (study/"continuation.json").is_file():
         from optimizer.cht.continuation import SOURCE_HASH, verify_restart_mesh
         from optimizer.cht.radiation_audit import recheck
@@ -228,6 +255,12 @@ def check_cfd(stage: str, work: Path, study: Path, records: dict) -> dict:
 def import_stage(root: Path, directory: Path, job: dict, stage: str, bundle: Path, validate_run) -> dict:
     identity = job["identity"]
     case, study = check_origin(root, job)
+    if identity.get("scope") == "shared-verify":
+        from .colab_verification import check_parents
+        check_parents(case, study, job, stage)
+    if identity.get("scope") == "shared-baseline":
+        if stage != "baseline" or not study or file_hash(study/"operating.json") != job["operating_sha256"]:
+            raise ValueError("Shared baseline identity or operating file changed.")
     run = stage in MODES
     publish_study = None if identity.get("scope") == "frozen" else study
     if identity.get("scope") == "frozen" and not run:
@@ -241,6 +274,8 @@ def import_stage(root: Path, directory: Path, job: dict, stage: str, bundle: Pat
             return describe_return(root, case, publish_study, stage, target)
     if target.is_symlink() or target.parent.is_symlink():
         raise ValueError("The result destination is linked outside the original study.")
+    if identity.get("scope") in ("shared-baseline", "shared-verify") and target.exists():
+        raise ValueError("A different shared result appeared during the cloud run.")
     if target.exists() and (run or stage in job["accepted"]):
         raise ValueError(f"The original destination already contains a different accepted {stage} result.")
     with TemporaryDirectory(prefix=".colab-import-", dir=root) as scratch:
@@ -298,7 +333,7 @@ def import_stage(root: Path, directory: Path, job: dict, stage: str, bundle: Pat
             atomic_json(summary_path, summary)
             validate_run(summary_path, case / "config.json")
         else:
-            check_cfd(stage, staged, study, job["records"])
+            check_cfd(stage, staged, study, job["records"], resume_from=identity.get("resume_from", 0))
         if study and "baseline" not in job["accepted"]:
             for name, data in job["records"].items():
                 current = study / name

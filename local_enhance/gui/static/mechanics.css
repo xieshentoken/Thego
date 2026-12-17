@@ -81,3 +81,30 @@
   #tm footer output { flex-basis: 100%; }
 }
 
+
+/* Study controls only. The main workbench grid is unchanged. */
+#tm-review { width: min(1320px, calc(100vw - 32px)); }
+#tm-review .lib-scroll { overflow: auto; min-height: 0; }
+#tm-review .review-note { padding: var(--space-3) var(--space-4); line-height: 1.55; }
+#tm-review th { position: sticky; top: 0; background: var(--surface-2); z-index: 1; }
+#tm-review td { max-width: 240px; white-space: normal; overflow-wrap: anywhere; }
+#tm-review td:first-child { min-width: 170px; }
+#tm-review td:last-child { min-width: 210px; }
+#tm-review td small { display: block; margin-top: var(--space-1); }
+#tm-review .review-error { color: var(--critical); }
+#tm-review .select { max-width: 220px; }
+#tm-review footer { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-2); }
+#tm-review [hidden] { display: none !important; }
+#tm .tm-freeze > label { flex:0 0 auto; display:flex; gap:var(--space-2); align-items:center; }
+#tm .tm-freeze .input { min-width: 112px; width: 112px; }
+#tm .tm-freeze { gap: var(--space-3); }
+#tm #tm-limits textarea.input { height: 90px; }
+@media (max-width: 800px) {
+  #tm .body { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,30%) minmax(0,1fr); gap:var(--space-2); }
+  #tm .viewport { min-height:0; overflow:auto; }
+  #tm .panel { overflow:auto; }
+  #tm .viewport .scene { min-height:100px; }
+  #tm.cards .body { grid-template-rows:minmax(0,1fr); }
+  #tm[open] { width:calc(100vw - 16px); padding:var(--space-3); gap:var(--space-2); }
+  #tm footer { max-height:22dvh; overflow:auto; }
+}

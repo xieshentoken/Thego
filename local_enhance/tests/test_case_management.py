@@ -62,7 +62,7 @@ def test_delete_moves_case_and_runs_to_trash_and_removes_live_references(client,
     assert client.post("/api/run", json={"case": "coarse", "config": cfg}).status_code == 404
     assert external.read_bytes() == b"separate original"
 
-    [removed] = (tmp_path / ".case-trash").glob("coarse--*")
+    [removed] = (tmp_path / "MockTrash").glob("*/Case")
     assert (removed / run_path).read_bytes() == original
     removed.rename(tmp_path / "cases/coarse")
     assert client.get("/api/cases/coarse").json() == cfg
@@ -119,5 +119,5 @@ def test_rename_survives_an_older_step_editor_save_and_delete_preserves_source(c
     assert client.get(f"/api/cad/{case}/source").content == data
     assert client.delete(f"/api/cases/{case}").status_code == 200
     assert client.get(f"/api/cad/{case}/source").status_code == 404
-    [removed] = (tmp_path / ".case-trash").glob(f"{case}--*")
+    [removed] = (tmp_path / "MockTrash").glob("*/Case")
     assert (removed / "source.step").read_bytes() == original.read_bytes() == data

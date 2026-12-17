@@ -98,6 +98,11 @@ fi
 valid_port "$port" || fail 'THEGO_PORT 必须是 1 到 65535 的整数。'
 [[ -x "$python" ]] || fail "找不到 Python 虚拟环境。请按 $app/README.md 安装依赖。"
 
+move_id=${THEGO_MOVE_ID:-}
+if [[ -n $move_id ]]; then
+  [[ $action == --restart && $server_pid == "${THEGO_MOVE_PID:-}" && $port == "$server_port" ]] &&
+    is_managed "$server_pid" "$port" || fail '迁移请求与当前服务不符。'
+fi
 if [[ $action == --restart ]]; then
   if [[ $port != "$server_port" ]]; then
     require_free_port "$port"
@@ -108,11 +113,17 @@ fi
 require_free_port "$port"
 
 cd -- "$app"
-if [[ -f "$runtime/storage-copy.json" ]]; then
+if [[ -n $move_id ]]; then
+  "$python" -B -m gui.storage_worker run || "$python" -B -m gui.storage_worker rollback
+elif [[ -f "$runtime/migration.json" ]]; then
+  "$python" -B -m gui.storage_worker recover
+fi
+if [[ -z $move_id && -f "$runtime/storage-copy.json" ]]; then
   "$python" -B -m gui.storage_location > "$runtime/storage-copy.log" 2>&1
 fi
+start_service() {
 # The detached session also owns solver processes started by the GUI.
-/usr/bin/nohup "$python" -c 'import os, sys; os.setsid(); os.execv(sys.executable, [sys.executable, *sys.argv[1:]])' \
+/usr/bin/nohup /usr/bin/env -u THEGO_MOVE_ID -u THEGO_MOVE_PID "$python" -c 'import os, sys; os.setsid(); os.execv(sys.executable, [sys.executable, *sys.argv[1:]])' \
   -u -m gui --host 127.0.0.1 --port "$port" --no-browser \
   </dev/null > "$log_file" 2>&1 &!
 server_pid=$!
@@ -121,16 +132,33 @@ print -r -- "$server_pid $port" > "$pid_file"
 for step in {1..100}; do
   if /usr/sbin/lsof -nP -a -p "$server_pid" -i4TCP@127.0.0.1:"$port" -sTCP:LISTEN >/dev/null 2>&1 &&
     /usr/bin/curl -fsS --noproxy '*' --max-time 1 "http://127.0.0.1:$port/api/cases" >/dev/null 2>&1; then
-    show_app '已启动。' "$port"
-    exit 0
+    return 0
   fi
   kill -0 "$server_pid" 2>/dev/null || break
   /bin/sleep 0.1
 done
 
-if is_managed "$server_pid" "$port"; then
-  stop_server "$server_pid" "$port"
-else
-  /bin/rm -f -- "$pid_file"
+return 1
+}
+
+stop_failed_service() {
+  if is_managed "$server_pid" "$port"; then
+    stop_server "$server_pid" "$port"
+  else
+    /bin/rm -f -- "$pid_file"
+  fi
+}
+
+if ! start_service; then
+  stop_failed_service
+  [[ -n $move_id ]] || fail "Thego 启动失败。日志：$log_file"
+  "$python" -B -m gui.storage_worker rollback
+  if ! start_service; then
+    stop_failed_service
+    fail "已恢复原数据路径，但服务未能启动。日志：$log_file"
+  fi
 fi
-fail "Thego 启动失败。日志：$log_file"
+if [[ -n $move_id ]]; then
+  "$python" -B -m gui.storage_worker finish
+fi
+show_app '已启动。' "$port"

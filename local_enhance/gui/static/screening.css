@@ -1,0 +1,56 @@
+#screening {
+  width: min(1160px, calc(100vw - 48px));
+  max-height: calc(100dvh - 48px);
+  padding: 0;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  overscroll-behavior: contain;
+}
+#screening header {
+  background: var(--surface);
+  padding: var(--space-4) var(--space-6);
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  border-bottom: 1px solid var(--line);
+}
+#screening .ms-bar { display: flex; align-items: center; gap: var(--space-2); }
+#screening .ms-bar > :first-child { margin-right: auto; min-width: 0; }
+#screening .ms-bar button { flex-shrink: 0; }
+#screening .ms-body { padding: var(--space-4) var(--space-6); }
+#screening p { margin: var(--space-2) 0; }
+#screening .caption { color: var(--ink-3); font-weight: 400; }
+#screening h3 { font: 600 var(--fs-h3)/var(--lh-h3) var(--font-serif); margin: 0; }
+#screening input, #screening select, #screening label { min-width: 0; text-overflow: ellipsis; }
+#screening input[type=number] { padding-inline: var(--space-2); }
+#screening :is(#ms-stack,#ms-properties,#ms-geometry,.ms-layout,.ms-kpi) { display: grid; gap: var(--space-2); }
+#screening #ms-stack { grid-template-columns: repeat(3,minmax(0,1fr)) 104px; }
+#ms-stack .caption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#ms-issue, #ms-status[data-error="true"] { color: var(--critical); }
+#ms-review { background: var(--sunken); padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); }
+#screening #ms-review label { color: var(--warn); grid-template-columns: auto 1fr; align-items: center; gap: var(--space-2); cursor: pointer; }
+#screening #ms-study .ms-layout { grid-template-columns: minmax(384px, 4fr) minmax(0, 5fr); gap: var(--space-6); margin-block: var(--space-4); }
+#ms-geometry { grid-template-columns: repeat(3,minmax(0,1fr)); margin-top: var(--space-2); }
+#ms-properties { grid-template-columns: 1.2fr 1fr 1fr; align-items: center; margin-top: var(--space-2); }
+#ms-properties .select { padding-left: var(--space-2); }
+#screening .ms-kpi { grid-template-columns: repeat(3,1fr); background: var(--accent-soft); padding: var(--space-4); border-radius: var(--radius-lg); color: var(--accent); }
+#screening .ms-kpi strong { display: block; font-size: var(--fs-h2); font-weight: 600; }
+#screening table { border-collapse: collapse; width: 100%; font-size: var(--fs-sm); }
+#screening :is(th,td) { text-align: right; white-space: nowrap; padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--line); }
+#screening :is(th,td):first-child { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+#screening th { color: var(--ink-3); font-size: var(--fs-caption); font-weight: 500; }
+#screening .ms-scroll { max-height: 280px; overflow: auto; }
+#screening .ms-scroll th { position: sticky; top: 0; background: var(--surface-2); z-index: 1; }
+#screening .ms-scroll button { border: none; text-align: left; background: transparent; color: var(--accent); min-height: var(--control-h); width: 100%; padding: var(--space-1); }
+#screening .ms-scroll tr:is(:hover,[data-active=true]) { background: var(--accent-soft); }
+#screening .ms-library { margin-top: var(--space-4); }
+#ms-mode { width: auto; }
+#screening .ms-method { border-top: 1px solid var(--line); padding-top: var(--space-3); }
+#screening summary { cursor: pointer; color: var(--accent); }
+@media (max-width: 960px) {
+  #screening #ms-study .ms-layout { grid-template-columns: minmax(0,1fr); }
+  #screening #ms-stack { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #screening header { flex-wrap: wrap; position: static; }
+}
+#ms-pad-info button { margin-top: var(--space-2); }
+#ms-confirm { accent-color: var(--accent); }

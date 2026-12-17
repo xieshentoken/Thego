@@ -76,16 +76,30 @@ class CadMesh:
         return cls.open(path)
 
 
-def tetrahedron_faces(mesh: CadMesh) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def tetrahedron_faces(mesh: CadMesh, *, packed=False) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Return oriented surface triangles, their owner cells, and internal cell pairs."""
     local_faces = [[1, 2, 3], [0, 3, 2], [0, 1, 3], [0, 2, 1]]
     faces = mesh.tetrahedra[:, local_faces].reshape(-1, 3)
-    _, first, inverse, counts = np.unique(np.sort(faces, axis=1), axis=0,
-                                          return_index=True, return_inverse=True, return_counts=True)
+    if packed and len(mesh.points_mm) <= 1 << 21:
+        # Analyzer only, after connectivity validation. Same lexicographic
+        # order and same first/last owner, without sorting structured tuples.
+        a, b, c = np.sort(faces.astype(np.int64, copy=False), axis=1).T
+        keys = (a << 42) | (b << 21) | c
+        order = np.argsort(keys)
+        ordered = keys[order]
+        start = np.r_[0, np.flatnonzero(ordered[1:] != ordered[:-1]) + 1]
+        counts = np.diff(np.r_[start, len(order)])
+        left, right = order[start], order[start + counts - 1]
+        first, last = np.minimum(left, right), np.maximum(left, right)
+        del left, right
+        del ordered, order, keys, start, a, b, c
+    else:
+        _, first, inverse, counts = np.unique(np.sort(faces, axis=1), axis=0,
+                                              return_index=True, return_inverse=True, return_counts=True)
+        last = np.zeros(len(first), dtype=np.intp)
+        np.maximum.at(last, inverse, np.arange(len(faces)))
     if np.any(counts > 2):
         raise ConfigError("The STEP mesh contains a non-manifold tetrahedral face.")
-    last = np.zeros(len(first), dtype=np.intp)
-    np.maximum.at(last, inverse, np.arange(len(faces)))
     near = counts == 2
     boundary = first[counts == 1]
     exterior = faces[boundary].copy()

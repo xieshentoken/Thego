@@ -7,10 +7,11 @@ const AnalyzerSources = (() => {
   const key = id=>encodeURIComponent(id);
   async function api(path, options={}) {
     const {body, signal, method, binary} = options;
+    const wire=path==="/view"||path==="/axes"?AnalyzerWire.request(body,path==="/axes"):null;
     const upload=body instanceof Blob;
-    const response = await fetch(base+path, {
+    const response = await fetch((path.startsWith("/trash/")?"/api":base)+path, {
       method:method || (body?"POST":"GET"), signal,
-      headers:body ? {"Content-Type":upload?"application/zip":"application/json"} : {},
+      headers:body ? {...wire?.headers,"Content-Type":upload?"application/zip":"application/json"} : {},
       body:body ? upload ? body : JSON.stringify(body) : undefined,
       cache:"no-store",
     });
@@ -19,6 +20,8 @@ const AnalyzerSources = (() => {
       throw Error(typeof failure.detail==="string" ? failure.detail : "Cannot read result ("+response.status+").");
     }
     if(binary) return response.blob();
+    if(wire&&[wire.media,"application/vnd.thego.skin-v1"].includes(response.headers.get("content-type")?.split(";")[0]))
+      return wire.receive(response);
     return response.status===204 ? null : response.json();
   }
   function el(tag,cls,content) {
@@ -32,7 +35,6 @@ const AnalyzerSources = (() => {
       const option=new Option(title, String(code));
       if(hint){
         option.setAttribute("aria-description",hint);
-        if(!SelectLabel.markup)option.title=hint;
       }
       option.disabled=Boolean(disabled);return option;
     });
@@ -41,7 +43,10 @@ const AnalyzerSources = (() => {
     select.disabled=!nodes.length;
     select.title=select.selectedOptions[0]?.textContent||"";
     SelectLabel.fit(select);
-    if(!entries.some(row=>row[3]))return;
+    const described=entries.some(row=>row[3]);
+    select.toggleAttribute("data-described",described);
+    if(!described)return;
+    select.removeAttribute("title");
     if(SelectLabel.markup){
       // Keep a stable footer inside the native picker. Changing row height on
       // hover moves the next option under the pointer in long field menus.
@@ -51,17 +56,16 @@ const AnalyzerSources = (() => {
         if(node?.tagName==="OPTION")hint.textContent=node.getAttribute("aria-description");
       };
       describe(select.selectedOptions[0]);
-      select.removeAttribute("title");
+      select.onbeforetoggle=()=>describe(select.selectedOptions[0]);
       for(const option of nodes){
         option.addEventListener("pointerenter",()=>describe(option));
         option.addEventListener("focus",()=>describe(option));
       }
       select.append(hint);
-    }else{
-      select.title=select.selectedOptions[0]?.title||select.title;
     }
   }
   function alert(node,value,error=false){
+    node.removeAttribute?.("data-study-notice");
     node.textContent=value;
     node.hidden=!value;
     node.title=value;
@@ -197,7 +201,11 @@ const AnalyzerSources = (() => {
       }
       list();
     }});
-    const view=AnalyzerPicker.create({api,el,gallery,temporary,remove,context,
+    const studies=AnalyzerStudies.create({el,api,refresh,notify(text,error){
+      alert(message,text,error);
+      message.setAttribute("data-study-notice","");
+    }});
+    const view=AnalyzerPicker.create({api,el,gallery,temporary,remove,context,studies,
       button(icon,label,text){
         const b=el("button","act ghost sm ra-square",text);
         b.type="button";b.dataset.icon=icon;b.title=label;b.setAttribute("aria-label",label);
@@ -227,7 +235,7 @@ const AnalyzerSources = (() => {
       if(version!==revision)return records;
       const old=records;
       records=rows;
-      for(const row of old)if(temporary(row)&&!rows.some(r=>r.id===row.id))missing(row);
+      for(const row of old)if((temporary(row)||row.studyKey)&&!rows.some(r=>r.id===row.id))missing(row);
       if(dialog.open){view.stop();list();}
       return records;
     }
@@ -291,6 +299,7 @@ const AnalyzerSources = (() => {
     }
     $("search").oninput=list;
     $("choose-solver").onchange=list;
+    $("choose-status").onchange=list;
     $("reload").onclick=async()=>{
       try {
         await refresh();

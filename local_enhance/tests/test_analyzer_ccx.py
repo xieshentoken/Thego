@@ -422,3 +422,24 @@ def test_shared_result_can_exceed_step_generator_limit():
     assert len(_mesh(arrays).tetrahedra) == 455675
     with pytest.raises(ValueError, match="connectivity"):
         _mesh(dict(arrays, cells=cells + 1))
+
+
+def test_structural_reuse_requires_identical_mesh_and_valid_archive(archive):
+    from gui.analyzer import ccx_source, field_cache
+
+    write, arrays, _ = archive
+    src = write()
+    first = ccx_source.read(src)
+    arrays["S"] *= 3
+    second = ccx_source.read(write(), [first])
+    assert first.mesh_key is second.mesh_key and first.patches is second.patches
+    np.testing.assert_array_equal(first.fields["S"] * 3, second.fields["S"])
+    assert sum(dict(field_cache.buffers((first, second))).values()) < sum(
+        sum(dict(field_cache.buffers(ds)).values()) for ds in (first, second)
+    )
+    arrays["points"][3, 2] -= .125
+    third = ccx_source.read(write(), [first, second])
+    assert third.mesh_key is not first.mesh_key
+    (src["folder"] / "fields.npz").write_bytes(b"bad")
+    with pytest.raises(ValueError, match="Changed"):
+        ccx_source.read(src, [first, second, third])

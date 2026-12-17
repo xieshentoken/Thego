@@ -167,10 +167,45 @@ def coupled_search(b, spec, values, info, solve_trial, stop, progress):
     return trials[best()][0]
 
 
+# Small linear studies can afford an independent direct solution. For large meshes
+# the iterative result is available as an unqualified sensitivity study only.
+DIRECT_CHECK_NODES = 10_000
+
+
+def linear_study(path, design, settings, cores, stop, progress):
+    """Keep the selected solver's raw files and the authoritative deck paired."""
+    small = len(design.backend.mesh.points_mm) <= DIRECT_CHECK_NODES
+    require(small or settings.basis == "demo", "Large iterative studies are for sensitivity checks only.")
+    attempt = path / "iterative" if small else path
+    if small:
+        attempt.mkdir()
+    assembly = deck.write(attempt / "solve.inp", design, settings)
+    engine = solver.solve(attempt, cores, stop, progress, timeout=5400)
+    engine["convergence"] = solver.convergence((attempt / "solve.log").read_text(errors="replace"))
+    if not small:
+        engine["qualification"] = "Iterative sensitivity only. No independent direct check."
+        return assembly, engine
+    trial, stress, _ = results.read(attempt, assembly, 1)
+    check(stop)
+    progress("Checking the small model with the default direct solver")
+    direct = settings.model_copy(update={"linear_solver": "default"})
+    authoritative = deck.write(path / "solve.inp", design, direct)
+    reference = solver.solve(path, cores, stop, progress)
+    displacement, tensor, _ = results.read(path, authoritative, 1)
+    delta = float(np.max(np.abs(displacement - trial)))
+    reference["iterative_check"] = dict(engine=engine, max_displacement_difference_mm=delta,
+                                         max_stress_difference_MPa=float(np.max(np.abs(tensor-stress))),
+                                         displacement_within_1e_7_mm=delta <= 1e-7)
+    reference["qualification"] = "Small model · default direct result retained."
+    return authoritative, reference
+
+
 def run(folder, files, design, request, stop, progress, cloud=None):
     b = design.backend
     settings, spec = request.settings, request.search
     ref = files.summary["verified_final"].get("V_design_parts_mm3") if files.summary else None
+    if getattr(design, "report", {}).get("load_check") == "verified_native_mechanical_replay":
+        ref = design.report["plate_volume_mm3"]
     if ref is None:
         ref = sum(
             part["volume_mm3"]
@@ -183,8 +218,12 @@ def run(folder, files, design, request, stop, progress, cloud=None):
     def structural(path, thermal, remote=False):
         check(stop)
         path.mkdir(exist_ok=True)
-        assembly = deck.write(path / "solve.inp", thermal, settings)
-        engine = cloud(path) if remote else solver.solve(path, request.cores, stop, progress)
+        if settings.linear_solver == "iterative_cholesky":
+            require(not remote, "Iterative Cholesky is a local option.")
+            assembly, engine = linear_study(path, thermal, settings, request.cores, stop, progress)
+        else:
+            assembly = deck.write(path / "solve.inp", thermal, settings)
+            engine = cloud(path) if remote else solver.solve(path, request.cores, stop, progress)
         check(stop)
         progress("Checking nodes, elements and load steps")
         metrics = results.evaluate(path, assembly, b, settings)

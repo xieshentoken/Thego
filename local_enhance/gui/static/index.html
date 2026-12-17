@@ -5,22 +5,25 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Conductivity Workbench</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23223C5B'/%3E%3Crect x='6' y='19' width='20' height='5' rx='1.2' fill='%23fff'/%3E%3Crect x='7' y='8' width='2.6' height='11' rx='1' fill='%23fff'/%3E%3Crect x='12.4' y='8' width='2.6' height='11' rx='1' fill='%23fff'/%3E%3Crect x='17.8' y='8' width='2.6' height='11' rx='1' fill='%23fff'/%3E%3Crect x='23.2' y='8' width='2.6' height='11' rx='1' fill='%23fff'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/static/app.css?v=24">
-  <link rel="stylesheet" href="/static/storage.css?v=2">
-  <script defer src="/static/storage.js?v=2"></script>
-  <link rel="stylesheet" href="/static/tutorial.css?v=3">
+  <link rel="stylesheet" href="/static/app.css?v=25">
+  <link rel="stylesheet" href="/static/storage.css?v=6">
+  <script defer src="/static/trash.js?v=3"></script>
+  <script defer src="/static/storage_move.js?v=3"></script>
+  <script defer src="/static/storage.js?v=5"></script>
+  <link rel="stylesheet" href="/static/tutorial.css?v=4">
+  <link rel="stylesheet" href="/static/screening.css?v=1">
   <link rel="stylesheet" href="/static/cad_setup.css?v=12">
   <link rel="stylesheet" href="/static/cht_workflow.css?v=11">
-  <link rel="stylesheet" href="/static/cfd_setup.css?v=1">
-  <link rel="stylesheet" href="/static/colab.css?v=4">
+  <link rel="stylesheet" href="/static/cfd_setup.css?v=2">
+  <link rel="stylesheet" href="/static/colab.css?v=6">
   <link rel="stylesheet" href="/static/result_layers.css?v=4">
   <link rel="stylesheet" href="/static/island_impact.css?v=1">
-  <link rel="stylesheet" href="/static/mechanics.css?v=2">
+  <link rel="stylesheet" href="/static/mechanics.css?v=4">
   <link rel="stylesheet" href="/static/engineering_export.css?v=1">
   <link rel="stylesheet" href="/static/uniform_comparison.css?v=2">
   <link rel="stylesheet" href="/static/energy.css?v=1">
   <link rel="stylesheet" href="/plugins/thermal_registry/static/registry.css?v=8">
-  <link rel="stylesheet" href="/plugins/thermal_registry/static/library.css?v=41">
+  <link rel="stylesheet" href="/plugins/thermal_registry/static/library.css?v=42">
   <script>
     (function () {
       var t = localStorage.getItem("cw-theme") ||
@@ -43,7 +46,7 @@
       </div>
       <div>
         <div class="brand-name">Conductivity Workbench</div>
-        <div class="brand-sub">Diamond/Cu · v0.04</div>
+        <div class="brand-sub">Diamond/Cu · v{{version}}</div>
       </div>
     </div>
 
@@ -115,6 +118,10 @@
           <p class="caption" id="colab-message" role="status"></p>
           <progress id="colab-transfer" aria-label="Colab file transfer" hidden></progress>
           <ul id="colab-stages" aria-label="Colab job stages"></ul>
+          <div id="colab-resume-row" hidden>
+            <label>Hours <input class="input" id="colab-resume-hours" type="number" min="0.25" max="336" step="any" required aria-label="Runtime limit for resumed segment (hours)"></label>
+            <button class="act" id="colab-resume" type="button" title="Continue the saved fields on Colab with the original study inputs">Resume</button>
+          </div>
           <div class="colab-actions">
             <button class="act" id="colab-reconnect" type="button" hidden>Reconnect</button>
             <button class="act" id="colab-cancel" type="button" hidden>Cancel job</button>
@@ -127,11 +134,16 @@
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2 4h7m3 0h2M2 8h2m3 0h7M2 12h7m3 0h2"/><path d="M9 2.5v3m-5 1v3m5 1v3"/></svg>
         </button>
       </div>
+      <details class="cloud-options" open><summary>Cloud task</summary>
       <select class="select" id="colab-scope" aria-label="Cloud task">
         <option value="problem">Current problem</option>
         <option value="cht">Full OpenFOAM study</option>
         <option value="frozen">P1 + P2 · Reuse Cu baseline</option>
+        <option value="shared-baseline">OpenFOAM baseline only</option>
+        <option value="verify-problem1" disabled>OpenFOAM · Verify Problem 1</option>
+        <option value="verify-problem2" disabled>OpenFOAM · Verify Problem 2</option>
       </select>
+      </details>
       <div class="colab-run-row">
         <button class="run-btn" id="run-btn" data-state="idle" aria-live="polite">
           <span class="rb-label"></span><span class="rb-spin" aria-hidden="true"><span class="spinner"></span></span>
@@ -226,7 +238,7 @@
       </section>
 
       <section class="block" id="recipe-studies" aria-labelledby="recipe-studies-title" data-checkpoint-hidden hidden>
-        <div class="block-head"><h2 id="recipe-studies-title">Material recipe comparison</h2></div>
+        <details open><summary id="recipe-studies-title">Material recipe comparison</summary>
         <div class="card recipe-card">
           <div class="recipe-table"><table><thead><tr><th>Layout · local diamond</th><th>Peak (°C)</th><th>Diamond (mm³)</th><th>Constraint</th><th>Local cap</th><th>Cooling (K)</th><th>Study</th></tr></thead><tbody></tbody></table></div>
           <p class="caption" id="recipe-reference"></p>
@@ -247,6 +259,7 @@
           </form>
           <p class="caption" role="status" aria-live="polite"></p>
         </div>
+        </details>
       </section>
 
       <section class="block" id="cht-result-study" aria-labelledby="cht-result-title" data-checkpoint-hidden hidden>
@@ -416,6 +429,7 @@
         </div>
         <div class="step-save-actions">
           <span class="step-save-status caption" id="step-save-status" role="status"></span>
+          <button type="button" class="icon-btn" id="screen-open" aria-haspopup="dialog" aria-controls="screening">Material screening</button>
           <button class="icon-btn step-save" id="step-save" type="button" aria-label="Save setup" aria-describedby="step-save-status">
             <span class="step-save-label">Save setup</span>
             <span class="step-save-spinner" aria-hidden="true"></span>
@@ -528,6 +542,8 @@
                     <label>Peak drift tolerance (K)<input class="input" name="peak" type="number" min="0.001" step="any" value="0.5" required></label>
                     <label>Heat balance tolerance (%)<input class="input" name="energy" type="number" min="0.01" max="10" step="any" value="2.5" required></label>
                     <label id="cht-residual-field">OpenFOAM residual tolerance<input class="input" name="residual" type="number" min="0" max="1" step="any" required aria-describedby="cht-convergence-help"></label>
+                    <label id="cht-source-relaxation" hidden title="Enthalpy equation relaxation for heat-generating solids only. Use 1 for the original settings.">Heat-source relaxation (h)<input class="input" name="source_h" type="number" min="0.000001" max="1" step="any" value="1" required disabled></label>
+                    <label id="cht-relaxed-sources" hidden>Relaxation regions<select class="select" name="relaxed_sources" multiple size="4" disabled aria-describedby="cht-selection-help"></select></label>
                   </div>
                   <label class="cht-checkbox"><input type="checkbox" name="radiation" checked> Include surface radiation using saved emissivities</label>
                 </div>
@@ -540,6 +556,7 @@
           <section class="cht-section" id="cht-actions" hidden aria-labelledby="cht-stages-title">
             <header class="cht-section-head">
               <h3 id="cht-stages-title">Optimisation and verification</h3>
+              <button class="act" id="cht-review-drift" type="button" hidden>Accept peak drift for optimisation</button>
               <button class="act" type="button" id="cht-warm-open">Continue from checkpoint…</button>
               <p class="caption" id="cht-next-stage">Run and validate the pure copper baseline first.</p>
             </header>
@@ -806,6 +823,15 @@
   </form>
 </dialog>
 
+<dialog class="case-dialog" id="run-provenance" aria-labelledby="provenance-title">
+  <form method="dialog">
+    <h2 id="provenance-title">Calculation provenance</h2>
+    <p class="caption"></p>
+    <dl></dl>
+    <details><summary>Inputs, outputs and checksums</summary><pre></pre></details>
+    <div class="case-dialog-actions"><button class="act primary" autofocus>Close</button></div>
+  </form>
+</dialog>
 <dialog class="case-dialog" id="case-dialog" aria-labelledby="case-dialog-title">
   <form id="case-dialog-form">
     <h2 id="case-dialog-title"></h2>
@@ -814,9 +840,6 @@
       Case name
       <input class="input" id="case-dialog-name" type="text" maxlength="120" spellcheck="false">
     </label>
-    <p id="case-dialog-delete-text" hidden>
-      <strong id="case-dialog-delete-name"></strong> and the files in its case folder will move to the case trash, including the local STEP copy and saved results.
-    </p>
     <p class="form-error" id="case-dialog-error" role="alert" hidden></p>
     <div class="case-dialog-actions">
       <button class="act" id="case-dialog-cancel" type="button">Cancel</button>
@@ -843,6 +866,68 @@
     </div>
   </form>
 </dialog>
+<dialog class="case-dialog" id="screening" aria-labelledby="screen-title">
+  <header class="ms-bar">
+    <div><h2 id="screen-title">Material screening</h2><p class="caption" id="ms-file"></p></div>
+    <button class="act" id="ms-reset">Read STEP again</button>
+    <button class="act primary" id="ms-export" disabled>Export CSV</button>
+    <button class="act" id="ms-close">Close</button>
+  </header>
+  <div class="ms-body">
+    <div id="ms-stack">
+      <label>Heat source<select class="select" id="ms-source"></select><span class="caption"></span></label>
+      <label>Thermal interface · TIM<select class="select" id="ms-tim"></select><span class="caption"></span></label>
+      <label>Boss / lid<select class="select" id="ms-boss"></select><span class="caption"></span></label>
+      <label>Flow axis<select class="select" id="ms-axis"><option value="auto">Auto</option><option value="0">X</option><option value="1">Y</option><option value="2">Z</option></select><span class="caption"></span></label>
+    </div>
+    <p id="ms-issue" role="alert"></p>
+    <div id="ms-study" hidden>
+      <div id="ms-review" hidden><label><input type="checkbox" id="ms-confirm"><span id="ms-notes"></span></label></div>
+      <div class="ms-layout">
+        <div class="ms-settings">
+          <h3>Heat path <span class="caption" id="ms-plane"></span></h3>
+          <div id="ms-geometry"></div>
+          <p class="caption">Path power starts at the source load. Reduce it for heat carried by other paths. Only the selected stack is screened.</p>
+          <div class="ms-bar"><h3>Properties</h3><button class="act sm" id="ms-copy">Copy A to B</button></div>
+          <div id="ms-properties">
+            <span>k in W/(m·K)</span><strong>A · Reference</strong><strong>B · Candidate</strong>
+          </div>
+          <div id="ms-pad-info"></div>
+          <p class="caption">X, Y and Z follow STEP. Contact R is divided by footprint area. Avoid counting contact twice.</p>
+        </div>
+        <div class="ms-report">
+          <div class="ms-kpi">
+            <div>A · Mean drop<strong id="ms-drop-a">—</strong></div>
+            <div>B · Mean drop<strong id="ms-drop-b">—</strong></div>
+            <div>Saved · A − B<strong id="ms-saved">—</strong></div>
+          </div>
+          <p id="ms-status" role="status"></p>
+          <div id="ms-results" hidden>
+            <table aria-label="Temperature drop breakdown"><thead><tr><th>Contribution</th><th>A</th><th>B</th><th>A − B</th></tr></thead><tbody id="ms-breakdown"></tbody></table>
+            <p class="caption" id="ms-limit"></p>
+          </div>
+          <div class="ms-bar ms-library"><h3>Material library</h3>
+            <select class="select" id="ms-mode" aria-label="Rank conductivity"><option value="boss">Replace boss k</option><option value="tim">Replace TIM k</option></select>
+          </div>
+          <p id="ms-catalog" class="caption"></p>
+          <div class="ms-bar">
+            <select class="select" id="ms-category" aria-label="Material category"></select>
+            <input class="input" type="search" placeholder="Find material" aria-label="Find material" id="ms-find">
+          </div>
+          <p class="caption">Select a material name to use its conductivity in B. Thickness and contact stay fixed. Check suitability separately.</p>
+          <div class="ms-scroll" tabindex="0" aria-label="Candidate ranking">
+            <table><thead><tr><th>Solid · k</th><th>B drop</th><th>Saved</th></tr></thead><tbody id="ms-rank"></tbody></table>
+          </div>
+          <details id="ms-exclusions" hidden><summary></summary><div></div></details>
+        </div>
+      </div>
+    </div>
+    <details class="ms-method"><summary>Model assumptions · Local mean drop, no junction or coolant temperature</summary>
+      <p>Steady uniform flux over the centered rectangular footprint. The other top and side surfaces are insulated. The opposite face is isothermal. An orthotropic double cosine series models the solid. The TIM is one-dimensional. The half-order check measures series truncation only.</p>
+      <p>STEP dimensions use axis-aligned bounds, common projected area and a surface probe at its center. Check cutouts, thin features and alignment. The source conductivity is informational. STEP properties are draft values, including frozen inputs. The design heatsink uses matrix k. Validate shortlisted options with full CHT and measurements.</p>
+    </details>
+  </div>
+</dialog>
 <dialog class="case-dialog" id="step-leave-dialog" aria-labelledby="step-leave-title" aria-describedby="step-leave-description">
   <form method="dialog">
     <h2 id="step-leave-title">Unsaved STEP setup</h2>
@@ -861,9 +946,6 @@
       Run name
       <input class="input" id="run-name" type="text" maxlength="120" required spellcheck="false">
     </label>
-    <p id="run-delete-text" hidden>
-      The result files for <strong id="run-delete-name"></strong> will move to the local run trash.
-    </p>
     <div id="run-archive-field" hidden>
       <p class="caption">Import into <strong id="run-import-project"></strong></p>
       <p id="run-archive-help" class="caption">Choose a ZIP of a Thego result folder or case folder. For STEP results, include the case folder so the geometry can load.</p>
@@ -1018,16 +1100,18 @@
 <script src="/plugins/thermal_registry/static/registry.js?v=11"></script>
 <script src="/static/cad_setup_table.js?v=34"></script>
 <script src="/static/material_assignment.js?v=41"></script>
-<script src="/static/cad_cases.js?v=34"></script>
+<script src="/static/screening_path.js?v=1"></script>
+<script src="/static/screening.js?v=1"></script>
+<script src="/static/cad_cases.js?v=35"></script>
 <script src="/static/cad_views.js?v=5"></script>
 <script src="/static/preview3d.js?v=6"></script>
 <script src="/static/cad_setup_preview.js?v=5"></script>
-<script src="/static/case_actions.js"></script>
+<script src="/static/case_actions.js?v=2"></script>
 <script src="/static/projects.js?v=1"></script>
 <script src="/static/analyzer_entry.js?v=1"></script>
 <script src="/static/problem1_diagnostics.js?v=2"></script>
 <script src="/static/energy.js?v=1"></script>
-<script src="/static/run_history.js?v=18"></script>
+<script src="/static/run_history.js?v=20"></script>
 <script src="/static/result_layers.js?v=14"></script>
 <script src="/static/budget_range.js?v=6"></script>
 <script src="/static/local_fraction.js?v=6"></script>
@@ -1036,17 +1120,18 @@
 <script src="/static/cfd_series.js?v=1"></script>
 <script src="/static/cfd_setup.js?v=1"></script>
 <script src="/static/study_branches.js?v=1"></script>
-<script src="/static/cht_workflow.js?v=23"></script>
-<script src="/static/colab.js?v=5"></script>
+<script src="/static/cht_workflow.js?v=24"></script>
+<script src="/static/colab.js?v=7"></script>
 <script src="/static/transient_trace.js?v=1"></script>
 <script src="/static/island_impact.js?v=5"></script>
 <script src="/static/mechanics_view.js?v=1"></script>
 <script src="/static/mechanical_materials.js?v=1"></script>
-<script src="/static/mechanics.js?v=41"></script>
+<script src="/static/mechanical_review.js?v=4"></script>
+<script data-review="{{material_review}}" src="/static/mechanics.js?v=45"></script>
 <script src="/static/engineering_export.js?v=5"></script>
 <script src="/static/uniform_comparison.js?v=4"></script>
 <script src="/static/recipe_studies.js?v=2"></script>
-<script src="/static/app.js?v=43"></script>
+<script src="/static/app.js?v=44"></script>
 <script src="/static/tutorial_detail.js?v=8"></script>
 <script src="/static/tutorial_rx.js?v=5"></script>
 <script src="/static/tutorial.js?v=19"></script>

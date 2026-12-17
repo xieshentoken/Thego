@@ -16,6 +16,9 @@ const AnalyzerData = (() => {
     }
     if(bytes.byteLength%(width*Type.BYTES_PER_ELEMENT))throw Error("Truncated field data.");
     const values=new Type(bytes.buffer);
+    return rows(values,width);
+  }
+  function rows(values,width){
     if(width===1)return values;
     const rows=values.length/3;
     const at=i=>values.subarray(i*3,i*3+3);
@@ -37,7 +40,7 @@ const AnalyzerData = (() => {
       for(const [name,field] of Object.entries(p.extras||{}))p.extras[name]=unpack(field);
       const n=p.values?.length;
       if(!n||p.xyz?.length!==n||p.ids?.length!==n||!p.stats||
-         (p.vectors&&p.vectors.length!==n)||(p.samples&&p.samples.length!==p.triangles?.length))
+         Object.values(p.extras||{}).some(a=>a.length!==n)||(p.vectors&&p.vectors.length!==n)||(p.samples&&p.samples.length!==p.triangles?.length))
         throw Error("Inconsistent field lengths for "+role.toUpperCase()+".");
     }
     return result;
@@ -55,21 +58,21 @@ const AnalyzerData = (() => {
     projection:"Show thermal results mapped onto solid mesh nodes for mechanical analysis."
   };
   const quantityHelp={
-    vm:"Equivalent stress from the deviatoric stress tensor. Larger values indicate higher distortion stress.",
-    principal:"Largest principal stress. Positive values indicate tension.",
-    minimum:"Smallest principal stress. Negative values indicate compression.",
-    strain:"Equivalent strain computed from the deviatoric strain tensor.",
+    vm:"Non-negative equivalent stress for assessing ductile yielding. It does not distinguish tension from compression.",
+    principal:"Largest principal stress σ₁. Look for positive peaks to locate tensile concentrations.",
+    minimum:"Smallest principal stress σ₃. Negative values identify compression.",
+    strain:"Equivalent deviatoric strain. Look for local concentrations of distortion.",
     T:"Absolute temperature in kelvin. Where available, heat flux arrows show the direction and strength of heat flow.",
     rise:"Temperature minus the stress-free reference. Negative values indicate cooling.",
     vd:"Percentage of each element’s volume occupied by diamond.",
     warp:"Out-of-plane displacement relative to a fitted plane, with rigid tilt removed.",
-    normal:"Colour shows signed normal stress across the bond. Arrows show shear. Positive means tension.",
-    shear:"Tangential stress magnitude on the bond. Arrows show its direction.",
-    traction:"Magnitude and 3D direction of the total force per unit bonded area, including normal and shear components.",
-    slice_normal:"Signed stress perpendicular to the cut. Positive means tension. Arrows show shear along the cut.",
-    slice_shear:"Magnitude and direction of the stress acting parallel to the cut.",
-    slice_traction:"Magnitude and direction of the total force per unit area across the cut.",
-    speed:"Magnitude of fluid velocity without direction arrows.",
+    normal:"Signed stress across the bond. Positive means tension and negative means compression.",
+    shear:"Magnitude of tangential stress on the bond. Inspect load transfer along the interface.",
+    traction:"Magnitude of the total force per bonded area, including normal and shear components.",
+    slice_normal:"Signed stress perpendicular to the cut. Positive means tension.",
+    slice_shear:"Magnitude of tangential stress acting parallel to the cut.",
+    slice_traction:"Magnitude of the total force per unit area across the cut.",
+    speed:"Magnitude of fluid velocity. Overlay velocity when U is available.",
     p:"Static pressure in the saved pressure reference. This is not a pressure drop.",
     p_rgh:"Pressure with the hydrostatic contribution removed.",
     h:"Local effective heat transfer coefficient held fixed in the thermal model.",
@@ -89,11 +92,12 @@ const AnalyzerData = (() => {
       const kind=id[0]==="S"?"stress":"strain";
       const axes=id.slice(1).toUpperCase();
       if(axes[0]===axes[1])return "Normal "+kind+" along the global "+axes[0]+" axis. Positive means "+(kind==="stress"?"tension.":"extension.");
-      return "Signed "+(kind==="strain"?"tensor ":"")+"shear "+kind+" in the global "+axes+" plane.";
+      return "Signed "+(kind==="strain"?"tensor ":"")+"shear "+kind+" in the global "+axes+" plane."+
+        (kind==="strain"?" Half the engineering shear strain.":"");
     }
     return quantityHelp[id]||label;
   }
-  const names={normal:"Combined",shear:"Shear",traction:"Traction 3D",
+  const names={normal:"Normal stress",shear:"Shear",traction:"Traction 3D",
     slice_normal:"Slice normal",slice_shear:"Slice shear",slice_traction:"Slice traction"};
   const label=f=>f.id==="T_flux"?"Temperature · K / Heat flux · W/m²":(names[f.id]||f.label)+(f.unit?" · "+f.unit:"");
   const has=(item,id)=>item.fields.some(f=>f.id===id)||!!item.sliceFields?.some(f=>f.id===id);
@@ -130,7 +134,7 @@ const AnalyzerData = (() => {
       rows.push(["Weighted mean",num(s.mean)],["P95",num(s.p95)],["P99",num(s.p99)],
         ["Positive",num(s.positive)+"%"],["Negative",num(s.negative)+"%"],["Zero",num(s.zero)+"%"]);
     }else rows.push(["Weights","Unavailable"]);
-    if(s.maxVector!=null)rows.push([plot.vectorUnit==="W/m²"?"Max |q| · W/m²":"Max vector norm",num(s.maxVector)]);
+    if(s.maxVector!=null)rows.push([plot.extras?.glyph_MPa?"Overlay peak · MPa":plot.vectorUnit==="W/m²"?"Max |q| · W/m²":"Max vector norm",num(s.maxVector)]);
     if(s.integral!=null)rows.push(["Integral · "+s.integralUnit,num(s.integral)]);
     if(s.normalForce_N!=null)rows.push(["Normal force · N",num(s.normalForce_N)],["Shear resultant · N",num(s.shearForce_N)]);
     const residual=plot.extras?.residual_N;
@@ -156,7 +160,16 @@ const AnalyzerData = (() => {
         [flux?"|"+name+"| · "+unit:(role==="delta"?"‖vB − vA‖":"Magnitude"),num(mag)],
         ["Angles · °",angle?vector(angle):"Undefined"]);
     }
-    for(const [name,data] of Object.entries(plot.extras||{})){
+    const e=plot.extras;
+    if(e?.glyph_MPa){
+      for(const j of [1,2,3]){
+        const name=role==="delta"?"σ"+j+"(Δσ)":"σ"+j;
+        rows.push([name+" · MPa",num(e["sigma"+j+"_MPa"][index])],
+          ["Axis "+j,e["axis"+j+"_valid"][index]?"± ("+vector(["x","y","z"].map(c=>e["e"+j+c][index]))+")":"Repeated · undefined"]);
+      }
+    }
+    for(const [name,data] of Object.entries(e||{})){
+      if(e?.glyph_MPa&&/^(axis[123]_valid|sigma[123]_MPa|e[123][xyz]|glyph_MPa)$/.test(name))continue;
       const v=data[index];
       rows.push([name.replaceAll("_"," "),typeof v==="number"?num(v):vector(v)]);
     }
@@ -169,56 +182,7 @@ const AnalyzerData = (() => {
     return {index};
   }
   function ports(metrics={}){
-    const scopeHelp={
-    body:"Inspect stress, strain, displacement or temperature on solid parts.",
-    interface:"Inspect the shared faces of bonded parts. Choose a side for local results.",
-    surface:"Inspect exposed outer faces of a solid part, excluding bonded interfaces.",
-    solid:"Show the solid regions of the thermal mesh and their cell fields.",
-    fluid:"Show fluid regions and their temperature, flow or pressure fields.",
-    patch:"Inspect named mesh boundaries such as inlets, outlets and walls.",
-    wall:"Inspect heat transfer on solid faces in contact with the fluid.",
-    projection:"Show thermal results mapped onto solid mesh nodes for mechanical analysis."
-  };
-  const quantityHelp={
-    vm:"Equivalent stress from the deviatoric stress tensor. Larger values indicate higher distortion stress.",
-    principal:"Largest principal stress. Positive values indicate tension.",
-    minimum:"Smallest principal stress. Negative values indicate compression.",
-    strain:"Equivalent strain computed from the deviatoric strain tensor.",
-    T:"Absolute temperature in kelvin. Where available, heat flux arrows show the direction and strength of heat flow.",
-    rise:"Temperature minus the stress-free reference. Negative values indicate cooling.",
-    vd:"Percentage of each element’s volume occupied by diamond.",
-    warp:"Out-of-plane displacement relative to a fitted plane, with rigid tilt removed.",
-    normal:"Colour shows signed normal stress across the bond. Arrows show shear. Positive means tension.",
-    shear:"Tangential stress magnitude on the bond. Arrows show its direction.",
-    traction:"Magnitude and 3D direction of the total force per unit bonded area, including normal and shear components.",
-    slice_normal:"Signed stress perpendicular to the cut. Positive means tension. Arrows show shear along the cut.",
-    slice_shear:"Magnitude and direction of the stress acting parallel to the cut.",
-    slice_traction:"Magnitude and direction of the total force per unit area across the cut.",
-    speed:"Magnitude of fluid velocity without direction arrows.",
-    p:"Static pressure in the saved pressure reference. This is not a pressure drop.",
-    p_rgh:"Pressure with the hydrostatic contribution removed.",
-    h:"Local effective heat transfer coefficient held fixed in the thermal model.",
-    Tref:"Local reference temperature used to linearise wall heat transfer.",
-    q_conv:"Convective heat flow per unit area. Positive means heat leaves the solid.",
-    q_rad:"Radiative heat flow per unit area. Positive means heat leaves the solid.",
-    q_total:"Sum of convective and radiative heat flux. Positive means heat leaves the solid."
-  };
-  function fieldHelp({id,unit,label}){
-    if(/^U[xyz]?$/.test(id)){
-      const name=unit==="m/s"?"fluid velocity":"displacement";
-      return id==="U"?"Colour shows the magnitude of "+name+". Arrows show direction.":
-        "Signed component of "+name+" along the global "+id[1].toUpperCase()+" axis.";
-    }
-    if(/^gamma_(xy|yz|xz)$/.test(id))return "Engineering shear strain in the "+id.slice(-2).toUpperCase()+" plane, twice the tensor shear strain.";
-    if(/^[SE][xyz]{2}$/.test(id)){
-      const kind=id[0]==="S"?"stress":"strain";
-      const axes=id.slice(1).toUpperCase();
-      if(axes[0]===axes[1])return "Normal "+kind+" along the global "+axes[0]+" axis. Positive means "+(kind==="stress"?"tension.":"extension.");
-      return "Signed "+(kind==="strain"?"tensor ":"")+"shear "+kind+" in the global "+axes+" plane.";
-    }
-    return quantityHelp[id]||label;
-  }
-  const names=Object.entries(metrics).filter(([k,v])=>/^port_(inlet|outlet).*_Pa$/i.test(k)&&Number.isFinite(v)).map(([k])=>k.slice(5,-3));
+    const names=Object.entries(metrics).filter(([k,v])=>/^port_(inlet|outlet).*_Pa$/i.test(k)&&Number.isFinite(v)).map(([k])=>k.slice(5,-3));
     return {inlet:names.filter(n=>/^inlet/i.test(n)),outlet:names.filter(n=>/^outlet/i.test(n))};
   }
   function pressure(metrics,inlet,outlet){
@@ -227,6 +191,6 @@ const AnalyzerData = (() => {
     const drop=metrics["port_"+inlet+"_Pa"]-metrics["port_"+outlet+"_Pa"];
     return {inlet,outlet,pressure_drop_Pa:drop,weight:"area"};
   }
-  return {scopeHelp,fieldHelp,sample,ports,pressure,decode,unpack,scopes,label,preferred,has,fields,patchFields,patchSelection,num,vector,key,stats,probe};
+  return {scopeHelp,fieldHelp,sample,ports,pressure,decode,unpack,rows,scopes,label,preferred,has,fields,patchFields,patchSelection,num,vector,key,stats,probe};
 })();
 

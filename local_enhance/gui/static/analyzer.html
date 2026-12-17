@@ -6,25 +6,32 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23223C5B'/%3E%3Crect x='6' y='19' width='20' height='5' rx='1.2' fill='%23fff'/%3E%3Crect x='7' y='8' width='2.6' height='11' rx='1' fill='%23fff'/%3E%3Crect x='12.4' y='8' width='2.6' height='11' rx='1' fill='%23fff'/%3E%3Crect x='17.8' y='8' width='2.6' height='11' rx='1' fill='%23fff'/%3E%3Crect x='23.2' y='8' width='2.6' height='11' rx='1' fill='%23fff'/%3E%3C/svg%3E">
   <title>Results Analyzer · Thego</title>
   <link rel="stylesheet" href="/static/app.css?v=23">
-  <link rel="stylesheet" href="/static/analyzer.css?v=14">
+  <link rel="stylesheet" href="/static/analyzer.css?v=20">
   <script defer src="/static/select_label.js"></script>
-  <script defer src="/static/preview3d.js"></script>
-  <script defer src="/static/analyzer_data.js?v=14"></script>
-  <script defer src="/static/analyzer_cache.js?v=14"></script>
-  <script defer src="/static/analyzer_slice_session.js?v=14"></script>
-  <script defer src="/static/analyzer_previews.js?v=14"></script>
-  <script defer src="/static/analyzer_gallery.js?v=14"></script>
-  <script defer src="/static/analyzer_picker.js?v=14"></script>
-  <script defer src="/static/analyzer_sources.js?v=14"></script>
-  <script defer src="/static/analyzer_slice_plot.js?v=14"></script>
-  <script defer src="/static/analyzer_plot.js?v=14"></script>
-  <script defer src="/static/analyzer_webgl.js?v=14"></script>
-  <script defer src="/static/analyzer_colours.js?v=14"></script>
-  <script defer src="/static/analyzer_view.js?v=14"></script>
-  <script defer src="/static/analyzer_export.js?v=14"></script>
-  <script defer src="/static/analyzer_slice.js?v=14"></script>
-  <script defer src="/static/analyzer_slice_controller.js?v=14"></script>
-  <script defer src="/static/analyzer.js?v=14"></script>
+  <script defer src="/static/preview3d.js?v=2"></script>
+  <script defer src="/static/analyzer_data.js?v=20"></script>
+  <script defer src="/static/analyzer_wire.js?v=20"></script>
+  <script defer src="/static/analyzer_cache.js?v=20"></script>
+  <script defer src="/static/analyzer_slice_session.js?v=20"></script>
+  <script defer src="/static/analyzer_previews.js?v=20"></script>
+  <script defer src="/static/analyzer_gallery.js?v=20"></script>
+  <script defer src="/static/analyzer_studies.js?v=20"></script>
+  <script defer src="/static/analyzer_picker.js?v=20"></script>
+  <script defer src="/static/analyzer_sources.js?v=20"></script>
+  <script defer src="/static/analyzer_slice_plot.js?v=20"></script>
+  <script defer src="/static/analyzer_overlay.js?v=20"></script>
+  <script defer src="/static/analyzer_help.js?v=20"></script>
+  <script defer src="/static/analyzer_hints.js?v=20"></script>
+  <script defer src="/static/analyzer_plot.js?v=20"></script>
+  <script defer src="/static/analyzer_webgl.js?v=20"></script>
+  <script defer src="/static/analyzer_colours.js?v=20"></script>
+  <script defer src="/static/analyzer_view.js?v=20"></script>
+  <script defer src="/static/analyzer_export.js?v=20"></script>
+  <script defer src="/static/analyzer_slice.js?v=20"></script>
+  <script defer src="/static/analyzer_slice_controller.js?v=20"></script>
+  <script defer src="/static/analyzer_navigation.js?v=20"></script>
+  <script defer src="/static/analyzer_progress.js?v=20"></script>
+  <script defer src="/static/analyzer.js?v=20"></script>
 </head>
 <body id="analyzer">
   <header class="ra-header">
@@ -73,6 +80,7 @@
         </div></div>
         <label class="ra-label">Scope<select class="select" id="scope"></select></label>
         <label class="ra-label">Quantity<select class="select" id="field"></select></label>
+        <label class="ra-label" id="overlay-label" hidden>Overlay<select class="select" id="overlay" aria-describedby="field-hint"></select></label>
         <label class="ra-label" id="side-label" hidden>Observation side<select class="select" id="side"></select></label>
         <label class="ra-check" id="flux-label" hidden>
           <input type="checkbox" id="heat-flux" aria-describedby="field-hint">Heat flux arrows
@@ -115,10 +123,11 @@
           <div id="vectors" class="ra-stack" hidden>
             <label class="ra-check" id="vector-label"><input type="checkbox" id="arrows" checked>Show arrows</label>
             <label class="ra-check" title="Maintain full vector overlays during navigation using the CPU"><input type="checkbox" id="live-arrows">Keep while moving</label>
-            <label class="ra-label">Arrow density<select id="density" class="select">
+            <label class="ra-label">Overlay colour<select id="overlay-colour" class="select"></select></label>
+            <label class="ra-label">Density<select id="density" class="select">
               <option value="sparse">Sparse</option><option value="auto" selected>Auto</option><option value="all">All visible</option>
             </select></label>
-            <label class="ra-label"><span class="ra-row">Arrow scale <output id="scale-value">1×</output></span><input id="scale" type="range" min="0.1" max="4" step="0.1" value="1"></label>
+            <label class="ra-label"><span class="ra-row">Overlay scale <output id="scale-value">1×</output></span><input id="scale" type="range" min="0.1" max="4" step="0.1" value="1"></label>
           </div>
           <label class="ra-label"><span class="ra-row">3D navigation <output id="render-status" for="renderer"></output></span>
             <select id="renderer" class="select" aria-label="3D navigation" title="Auto uses WebGL 2 for opaque surfaces. Probes and exports use the CPU.">
@@ -138,10 +147,10 @@
         </div>
         <div class="ra-toolgroup" id="views" role="group" aria-label="View direction">
           <button data-view="fit" data-icon="fit" title="Fit visible parts to the view" aria-label="Fit to view"></button>
-          <button data-view="iso" title="Reset to the 3D view">3D</button><button data-view="top" title="Top view">Top</button><button data-view="front" title="Front view">Front</button><button data-view="side" title="Side view">Side</button>
+          <button data-view="iso" title="Reset to the 3D view">3D</button><button data-view="top" title="Top view">Top</button><button data-view="bottom" title="Bottom view · Look from −Z">Bottom</button><button data-view="front" title="Front view">Front</button><button data-view="side" title="Side view">Side</button>
           <select class="select" id="view-menu" aria-label="View direction">
             <option value="" disabled selected>View</option>
-            <option value="iso">3D</option><option value="top">Top</option><option value="front">Front</option><option value="side">Side</option>
+            <option value="iso">3D</option><option value="top">Top</option><option value="bottom">Bottom</option><option value="front">Front</option><option value="side">Side</option>
           </select>
           <button id="cut" type="button" aria-label="Slice" aria-expanded="false" aria-haspopup="dialog" aria-controls="slice-panel" title="Slice · Inspect a cross-section" hidden>
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 6V3H13v3M3.5 10v3H13v-3M1 9.5h11.5L15 6.5H3.5Z"/></svg><span>Slice</span>
@@ -183,7 +192,7 @@
         <div id="busy" class="ra-blank" hidden><span role="status">Loading result…</span><button id="cancel" class="act ghost sm ra-square" data-icon="x" title="Cancel loading" aria-label="Cancel loading"></button></div>
       </div>
       <footer class="ra-footer">
-        <span class="caption" id="foot"></span>
+        <span class="caption" id="foot" role="status"></span>
         <div class="ra-toolgroup" id="pages" hidden>
           <button id="prev" data-icon="prev" title="Previous plot" aria-label="Previous plot"></button>
           <output id="page"></output><button id="next" data-icon="next" title="Next plot" aria-label="Next plot"></button>
@@ -228,7 +237,7 @@
         <div id="statistics"></div>
       </section>
       <details id="match" hidden><summary>Compatibility</summary><div id="match-detail"></div></details>
-      <details id="provenance"><summary>Source &amp; checks</summary><div id="records"></div><button class="act sm ghost" id="clear-cache" data-icon="remove" title="Clear cached analyzer data and keep saved results" aria-label="Clear analyzer cache">Clear cache</button><div class="caption" id="cache-result" role="status"></div></details>
+      <details id="provenance"><summary>Source &amp; checks</summary><div id="records"></div><button class="act sm ghost" id="clear-cache" data-icon="remove" title="Clear in-memory display data and keep saved results" aria-label="Clear analyzer memory cache">Clear memory cache</button><div class="caption" id="cache-result" role="status"></div></details>
     </aside>
     <button id="scrim" type="button" aria-label="Close panel" hidden></button>
   </div>
@@ -321,12 +330,27 @@
       </div>
     </form>
   </dialog>
+  <dialog id="study-dialog" aria-labelledby="study-title" aria-describedby="study-name">
+    <header><h2 id="study-title">Study</h2><p class="caption" id="study-name"></p></header>
+    <div class="ra-stack">
+      <div id="study-body" class="ra-stack" aria-live="polite"></div>
+      <div class="ra-row ra-dialog-actions">
+        <button type="button" class="act ghost" id="study-cancel">Close</button>
+        <button type="button" class="act case-danger" id="study-confirm" hidden>Move to Trash</button>
+      </div>
+    </div>
+  </dialog>
   <dialog id="chooser" aria-labelledby="chooser-title">
     <header class="ra-row">
       <h2 id="chooser-title">From project</h2>
       <input class="input" id="search" type="search" placeholder="Find a case, design, alias or ID…" aria-label="Search results">
       <select class="select" id="choose-solver" aria-label="Filter by solver">
         <option value="">All solvers</option><option>OpenFOAM</option><option>CalculiX</option>
+      </select>
+      <select class="select" id="choose-status" aria-label="Filter by review and visibility">
+        <option value="">Visible results</option>
+        <option value="accepted">Accepted only</option>
+        <option value="hidden">Hidden studies</option>
       </select>
       <div class="ra-layout" role="group" aria-label="Browse studies">
         <button id="study-grid" class="act sm ghost ra-square" aria-label="Grid" title="Grid" data-icon="grid" aria-pressed="true"></button>

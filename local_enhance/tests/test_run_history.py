@@ -102,7 +102,7 @@ def test_runs_open_exact_openfoam_study_without_switching_current_study(client, 
     run_coarse_case(client)
     [design] = client.get("/api/runs").json()
     folder = tmp_path / "cases/coarse/cht-workflow"
-    study = "0a298fce6971"
+    study = "0011223344aa"
     audit = {"iteration": 27, "peak_K": 513.49, "peak_region": "RX1_TIA", "accepted": False,
              "accepted_for_test": True, "reference_only": True, "source": "OpenFOAM v2512",
              "strict_diamond_mm3": 111.3, "constraint_satisfied": False,
@@ -138,7 +138,7 @@ def test_runs_open_exact_openfoam_study_without_switching_current_study(client, 
 
 
 def test_runs_ignore_noncanonical_linked_and_incomplete_audits(client, tmp_path):
-    study = tmp_path / "cases/coarse/cht-workflow/0a298fce6971"
+    study = tmp_path / "cases/coarse/cht-workflow/0011223344aa"
     diagnostic = study / "baseline-attempt-1/audit.json"
     diagnostic.parent.mkdir(parents=True)
     diagnostic.write_text(json.dumps({"iteration": 1, "peak_K": 300}))
@@ -174,9 +174,11 @@ def test_run_rename_keeps_results_and_delete_moves_files(client, tmp_path):
     assert client.post("/api/runs/open", json={"path": run["path"]}).status_code == 404
     assert client.get(f"/api/jobs/{opened}/state").status_code == 404
     assert client.get("/api/cases/coarse").status_code == 200
-    [trash] = (tmp_path / ".run-trash").iterdir()
-    assert json.loads((trash / "restore.json").read_text()) == {"path": run["path"], "name": "自然對流 · 10 W"}
-    assert (trash / "files" / path.name).read_bytes() == original
+    [trash] = (tmp_path / "MockTrash").iterdir()
+    meta = json.loads((trash / "Restore.json").read_text())
+    assert (meta["target"], meta["name"]) == (run["path"], "自然對流 · 10 W")
+    assert not (tmp_path / ".run-trash").exists()
+    assert (trash / "Run" / path.name).read_bytes() == original
 
 
 def test_shared_run_directory_keeps_other_mode_and_active_run_is_protected(client, tmp_path, monkeypatch):
@@ -344,3 +346,36 @@ def test_unsafe_paths_incomplete_archives_and_foreign_origins_are_rejected(clien
     assert client.get("/api/runs").json() == [run]
     assert [item["case"] for item in client.get("/api/cases").json()] == ["coarse"]
     assert not list(tmp_path.glob(".run-import-*"))
+
+
+def test_provenance_survives_zip(client, tmp_path):
+    run_coarse_case(client)
+    [row] = client.get("/api/runs").json()
+    def receipt(path):
+        response = client.get("/api/runs/provenance", params={"path": path})
+        assert response.status_code == 200, response.text
+        return response.json()["run_manifest.json"]
+    manifest = receipt(row["path"])
+    assert manifest["outputs"][Path(row["path"]).name]
+    assert manifest["submission"]["version"] and manifest["runtime"]["Python"]
+    zipped = client.get("/api/runs/export", params={"path": row["path"]})
+    restored = client.post("/api/runs/import", files={"file": ("run.zip", zipped.content)})
+    assert restored.status_code == 201, restored.text
+    assert receipt(restored.json()["runs"][0]) == manifest
+    assert client.get("/api/runs/provenance", params={"path": "../config.json"}).status_code == 404
+
+
+def test_manifest_integrity_and_version(client, tmp_path):
+    from optimizer import __version__
+    assert f"v{__version__}" in client.get("/").text
+    assert f"v{__version__}" in (Path(__file__).parents[1] / "README.md").read_text().splitlines()[0]
+    assert client.get("/openapi.json").json()["info"]["version"] == __version__
+    run_coarse_case(client)
+    [row] = client.get("/api/runs").json()
+    src = (tmp_path / row["path"]).parent / "run_manifest.json"
+    record = json.loads(src.read_bytes())
+    record["submission"]["version"] = "changed"
+    src.write_text(json.dumps(record))
+    assert client.get("/api/runs/provenance", params={"path": row["path"]}).status_code == 422
+    src.unlink()
+    assert client.get("/api/runs/provenance", params={"path": row["path"]}).json() == {}

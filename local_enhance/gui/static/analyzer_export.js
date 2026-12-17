@@ -50,7 +50,7 @@ const AnalyzerExport=(()=>{
       view:{frame:state.anchor?{center:state.anchor.center,radius:state.anchor.radius,maxMotion:state.anchor.maxMotion,eyeRadius:state.anchor.eyeRadius}:null,orientation:camera.orientation,pan:camera.panOffset,zoom:camera.zoom,
         projection:camera.orthographic===false?"perspective":"orthographic",opacity:settings.opacity??1},
       geometry:"Reference coordinates in mm. Display deformation does not alter samples.",
-      difference:"B − A. Scalar magnitudes are evaluated before subtraction. Arrows show vector differences.",
+      difference:settings.tensor?"B − A scalar. Principal axes and radii use the tensor difference σB − σA.":"B − A. Scalar magnitudes are evaluated before subtraction. Arrows show vector differences.",
       statistics:"Weighted by cell volume, surface area or nodal tributary weights when available. Percentiles use the first cumulative weight reaching the quantile."};
   }
   function image(state,meta){
@@ -82,17 +82,20 @@ const AnalyzerExport=(()=>{
     if(state.mode!=="single"){
       for(const s of meta.selections)annotations.push(s.region.label+" · "+s.match+(s.delta?" · B − A available":" · No difference"));
     }
+    if(meta.display.arrows&&meta.display.overlayLabel&&meta.display.overlay!=="native")
+      annotations.push("Overlay · "+meta.display.overlayLabel+(meta.display.tensor?" · ± axes · tension + / compression −":""));
+    if(meta.display.arrows&&meta.display.tensor&&state.mode==="difference")annotations.push(meta.difference);
     if(meta.display.arrows && state.mode==="difference" && state.pairs.some(p=>p.delta?.vectors))
       annotations.push("Arrow scales · A and B share a scale. B − A uses its own scale.");
     if(state.plane){
       annotations.push("Slice · n = "+AnalyzerData.vector(state.plane.slice(0,3))+" · "+num(state.plane[3])+" mm");
       const slice=meta.display.slice;
       if(slice)annotations.push("View · "+slice.mode+(slice.mode==="context"?" · model "+Math.round(slice.opacity*100)+"%":"")+
-        (meta.display.arrows?" · Vectors · "+({plane:"in-plane",normal:"normal (⊙ out / ⊗ in)",full:"full 3D"})[slice.vectorMode]:""));
+        (meta.display.arrows&&!meta.display.tensor?" · Vectors · "+({plane:"in-plane",normal:"normal (⊙ out / ⊗ in)",full:"full 3D"})[slice.vectorMode]:""));
     }
     if(meta.display.deform)annotations.push("Deformation ×"+meta.display.deform);
     if(meta.display.extrema)annotations.push("* Hidden sample");
-    if(["normal","slice_normal"].includes(state.field))annotations.push("Colour · normal stress. Arrows · shear. Tension positive.");
+    if(["normal","slice_normal"].includes(state.field))annotations.push("Colour · normal stress. Tension positive.");
     const lines=["Thego  /  Results Analyzer",...status,...annotations,...meta.warnings].flatMap(v=>v.match(new RegExp(".{1,"+columns+"}","gu"))||[]);
     const offset=lines.length*20+12;
     const height=Math.ceil(root.height+offset+20);

@@ -49,7 +49,7 @@ def test_restore_download_and_protection(tmp_path,monkeypatch):
     monkeypatch.setattr(server,"ROOT",root)
     folder=root/"cases"/"example"
     storage_catalog.preserve_upload(folder,"alloys.csv",io.BytesIO(b"a,b\n"))
-    client=TestClient(server.app)
+    client=TestClient(server.app, base_url="http://127.0.0.1:8766", headers={"Origin": "http://127.0.0.1:8766"})
     path=f"/api/storage/{pid}"
     info=client.get(path).json()
     name=next(a["path"] for a in info["artifacts"] if a["path"].endswith("original"))

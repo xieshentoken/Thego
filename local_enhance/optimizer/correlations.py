@@ -77,7 +77,11 @@ def evaluate(text, t, reference):
 def fit_points(points, degree):
     if len(points) <= degree or degree not in range(1, 4):
         raise ValueError("Use degree 1–3 and more measurements than the degree.")
-    t, y = np.asarray(points).T
+    values = np.asarray(points, dtype=float)
+    if (values.ndim != 2 or values.shape[1] != 2 or not np.isfinite(values).all()
+            or np.any(np.diff(values[:, 0]) <= 0)):
+        raise ValueError("Use finite measurements with strictly increasing temperatures.")
+    t, y = values.T
     ref = float(t.mean())
     p = Polynomial.fit(t - ref, y, degree).convert()
     residual = abs(p(t - ref) - y)

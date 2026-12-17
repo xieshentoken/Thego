@@ -12,13 +12,10 @@ from ..cht.solver import Cancelled
 
 
 def runtime():
-    fallback = [p.parent for p in Path(__file__).resolve().parents if p.name == "thego"]
-    locations = [p / "thermal-sim-app/.thermal-home/runtime/calculix/env/bin/ccx" for p in fallback]
     path = (
         os.getenv("THEGO_CCX")
         or os.getenv("CCX")
         or shutil.which("ccx")
-        or next((str(p) for p in locations if p.is_file()), "")
     )
     require(path and Path(path).is_absolute() and os.access(path, os.X_OK), "Install ccx or set THEGO_CCX.")
     env = os.environ.copy()
@@ -29,6 +26,14 @@ def runtime():
     version = re.search(r"Version\s+([\d.]+)", check.stdout + check.stderr)
     require(version, "Could not identify CalculiX.")
     return path, env, version[1]
+
+
+def convergence(log):
+    rows = re.findall(r"iteration=\s*(\d+), error=\s*(\S+), limit=\s*(\S+)", log)
+    require(len(rows) > 1 and int(rows[-1][0]) > 0, "No final iterative residual.")
+    iteration, error, limit = rows[-1]
+    require(0 <= float(error) <= float(limit) < float("inf"), "Unconverged linear system.")
+    return dict(iteration=int(iteration), error=float(error), limit=float(limit))
 
 
 def solve(folder, cores, cancel, progress, timeout=900):

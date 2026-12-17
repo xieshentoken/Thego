@@ -1,9 +1,7 @@
 numpy>=1.24
 scipy>=1.10
-pytest>=7
 # GUI (python -m gui)
 fastapi>=0.110
 uvicorn>=0.27
-httpx>=0.27          # FastAPI TestClient, used by tests/test_gui_server.py
 gmsh>=4.15,<5        # STEP import and conforming tetrahedral meshes
 python-multipart>=0.0.20  # STEP uploads

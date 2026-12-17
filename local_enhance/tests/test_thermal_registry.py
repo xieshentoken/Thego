@@ -55,7 +55,7 @@ def registry(tmp_path, monkeypatch):
         return detail
 
     monkeypatch.setattr(RegistryClient, "get", get)
-    client = TestClient(server.app, base_url="http://127.0.0.1:8766", client=("127.0.0.1", 5400))
+    client = TestClient(server.app, base_url="http://127.0.0.1:8766", client=("127.0.0.1", 5400), headers={"Origin": "http://127.0.0.1:8766"})
     assert client.put(API + "/settings", json={"url": URL, "token": "viewer-token"}).status_code == 200
     return client, config, row, detail, calls
 
@@ -73,7 +73,7 @@ def test_connection_is_local_viewer_only_and_hides_token(registry, tmp_path):
         {"id": MATERIAL["id"], "name": MATERIAL["name"]}]
     index = client.get(API + "/materials/" + MATERIAL["id"]).json()
     assert index == {"registry": URL, "revisions": [{"ref": REF, "title": {"en": "Fixture revision"}, "hash": SHA}]}
-    assert client.get(API + "/connection", headers={"Host": "192.0.2.1"}).status_code == 403
+    assert client.get(API + "/connection", headers={"Host": "192.0.2.1"}).status_code == 400
     assert client.put(API + "/settings", headers={"Origin": "http://localhost:8765"},
                       json={"url": URL}).status_code == 403
     invalid = client.put(API + "/settings", json={"url": URL, "token": "x" * 501})

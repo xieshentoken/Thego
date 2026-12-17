@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import math
 import re
-import tempfile
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -267,45 +266,17 @@ def rename_run(path: Path, name: str) -> None:
         raise HTTPException(409, "Could not save the run name.") from exc
 
 
-def trash_run(root: Path, path: Path) -> None:
+def run_removal(path: Path):
+    """Return only this mode's files, and shared name metadata if needed."""
     mode = SUMMARIES[path.name]
     folder = path.parent
-    trash = root.resolve() / ".run-trash"
-    if trash.is_symlink():
-        raise HTTPException(409, "The run trash cannot be a symbolic link.")
     files = [folder / pattern.format(mode) for pattern in ARTIFACTS.values()]
-    files.append(folder / SIDECAR.format(mode))
-    foam_export = folder / f"result_{mode}_foam"
-    if foam_export.is_dir() and not foam_export.is_symlink():
-        files.append(foam_export)
+    files.extend([folder / SIDECAR.format(mode), folder / f"result_{mode}_foam"])
     if any(file.is_symlink() for file in files):
         raise HTTPException(409, "This run has symbolic links in its result files.")
-
-    try:
-        trash.mkdir(mode=0o700, exist_ok=True)
-        dest = Path(tempfile.mkdtemp(prefix=f"{mode}--", dir=trash))
-        names = run_names(folder)
-        atomic_json(dest / "restore.json", {"path": str(path.relative_to(root.resolve())),
-                                            "name": names.get(mode, folder.name)})
-        # Dedicated directories can move as a unit. Keep shared files and any
-        # unrelated entries in place when multiple runs use the same directory.
-        owned = {f.name for f in files} | {"config.json", "cad_mesh.npz", "input-wall.csv", "ofcase", NAMES}
-        if folder.name != "results" and all(f.name in owned for f in folder.iterdir()):
-            folder.rename(dest / "files")
-            return
-
-        moved = []
-        try:
-            for file in files:
-                if file.is_file() or file == foam_export:
-                    file.rename(dest / file.name)
-                    moved.append(file)
-            if mode in names:
-                del names[mode]
-                atomic_json(folder / NAMES, names)
-        except OSError:
-            for file in reversed(moved):
-                (dest / file.name).rename(file)
-            raise
-    except OSError as exc:
-        raise HTTPException(409, "Could not move the run files to the run trash.") from exc
+    names = run_names(folder)
+    owned = {f.name for f in files} | {"config.json", "cad_mesh.npz", "input-wall.csv", "ofcase", NAMES,
+                                      "tools.json", "submission.json", "run_manifest.json", "colab-return.json"}
+    if folder.name != "results" and all(f.name in owned for f in folder.iterdir()):
+        return [folder], names.get(mode, folder.name), False
+    return [f for f in files if f.exists()], names.get(mode, folder.name), mode in names

@@ -44,7 +44,7 @@ def test_unknown_parent_and_reference_are_not_verified_designs():
     presentation.identify(row)
     assert row["design"] == "Other analyses" and "similarity" not in row["summary"]
     source = dict(solver="OpenFOAM", stage="verify-problem1-archive-" + "a" * 32,
-                  study="1a550e5ac082", status="Reference only")
+                  study="0011223344cc", status="Reference only")
     presentation.identify(source)
     assert source["design"] == "Problem 1"
     assert source["result_kind"] == "Maximum-loading reference · Previous attempt"
@@ -69,10 +69,14 @@ def test_pin_fin_saved_sources():
     root = os.getenv("THEGO_ANALYZER_FIXTURES")
     if not root or not (Path(root) / "projects" / "pin fin coldplate").is_dir():
         pytest.skip("Requires isolated pin fin coldplate results")
+    from .analyzer_reference import reference
+
+    ref = reference("pin_fin")
     with client(Path(root).resolve()) as c:
-        rows = [r for r in c.get(BASE + "sources").json() if r["study"] == "1a550e5ac082"]
+        rows = [r for r in c.get(BASE + "sources").json() if r["study"] == ref["study"]]
         assert len({r["id"] for r in rows}) == 7
-        for name, peak, stress in [("Problem 1", 88.174, 196.68), ("Problem 2", 88.050, 188.92)]:
+        assert [r[0] for r in ref["results"]] == ["Problem 1", "Problem 2"]
+        for name, peak, stress in ref["results"]:
             stress_row, thermal = sorted([r for r in rows if r["design"] == name], key=lambda r: r["solver"])
             assert stress_row["parent"] == thermal["id"] and stress_row["step"] == thermal["step"] == 312
             assert stress_row["summary"]["max_vm_MPa"] == pytest.approx(stress, abs=.005)

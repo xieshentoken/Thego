@@ -23,6 +23,7 @@ from .setup import CP_AIR, store
 from optimizer.cad_fem import SIGMA
 from .shared_mesh import area, audit_mesh, labels, require, tetrahedra, triangle_faces
 from .shared_runtime import foam, process
+from .shared_restart import SaveWindow, SavedIteration, salvage, validate_fields
 from .solid_properties import check_temperature, solid_thermo
 
 
@@ -200,7 +201,12 @@ def sample_series(root, group, prefix, peak=False, minimum=False):
     return history
 
 
-def convergence(root, monitors, spec, state, power, settings, history, end):
+def convergence(root, monitors, spec, state, power, settings, history, end, *, start=0):
+    # v2512 uses the absolute time index for timeStep writes, even after a restart.
+    # A checkpoint at 222 produces its first new monitor row at 230.
+    end_sample = end // SAMPLE_INTERVAL * SAMPLE_INTERVAL
+    if end - start < WINDOW or end_sample - WINDOW + SAMPLE_INTERVAL <= start:
+        return None
     fluid = state["air"]
     ports = state["has_ports"]
     radiation = settings["radiation"]
@@ -227,11 +233,10 @@ def convergence(root, monitors, spec, state, power, settings, history, end):
         if models:
             for minimum in (True, False):
                 samples = sample_series(root, name, "peak_"+name, True, minimum)
-                if not samples or max(samples) < end // SAMPLE_INTERVAL * SAMPLE_INTERVAL:
+                if not samples or max(samples) < end_sample:
                     return None
                 check_temperature(name, models, list(samples.values()))
     chips = {name: sample_series(root, name, "peak_" + name, True) for name in monitors}
-    end_sample = end // SAMPLE_INTERVAL * SAMPLE_INTERVAL
     times = list(range(end_sample - WINDOW + SAMPLE_INTERVAL, end_sample + 1, SAMPLE_INTERVAL))
     if any(any(t not in samples for t in times) for samples in (*sources.values(), *chips.values())):
         return None
@@ -291,7 +296,7 @@ def convergence(root, monitors, spec, state, power, settings, history, end):
                 peak_drift_K=peaks, energy_error=errors, maximum_residuals=res, **other)
 
 
-def native_solve(target, spec, state, settings, start, stop, cancel, progress, verify=False):
+def native_solve(target, spec, state, settings, start, stop, cancel, progress, verify=False, *, runner=foam, window=None):
     history = ResidualHistory()
     deadline = settings["runtime_limit_h"] * 3600
     checked = start
@@ -308,9 +313,14 @@ def native_solve(target, spec, state, settings, start, stop, cancel, progress, v
             history.consume(stream.read())
             output_cursor = stream.tell()
         at = history.iteration
+        if runner is not foam and at > 0 and at != getattr(collect, "last", 0):
+            collect.last = at
+            progress(f"OpenFOAM iteration {at}")
+        if window and at > start and not stop_requested and window.request(target, progress):
+            return
         if at // SAMPLE_INTERVAL * SAMPLE_INTERVAL <= checked or at - start < WINDOW:
             return
-        report = convergence(target, settings["monitors"], spec, state, power, settings, history, at)
+        report = convergence(target, settings["monitors"], spec, state, power, settings, history, at, start=start)
         if report is None:
             return
         checked = report["end_sample"]
@@ -329,19 +339,26 @@ def native_solve(target, spec, state, settings, start, stop, cancel, progress, v
             stop_requested = True
             progress(f"Converged through iteration {at}. Reconstructing the solution.")
 
-    app = "/case/bin/chtMultiRegionLiquidFoam" if verify else "chtMultiRegionSimpleFoam"
+    app = "./bin/chtMultiRegionLiquidFoam" if verify else "chtMultiRegionSimpleFoam"
     ranks = state.get("ranks", RANKS)
     command = app if ranks == 1 else (
         f"decomposePar -allRegions -time {start} > log.decomposePar 2>&1 || "
         "{ tail -38 log.decomposePar; exit 1; }\n"
         f"mpirun --allow-run-as-root --mca btl_vader_single_copy_mechanism none -np {ranks} {app} -parallel && "
         "reconstructPar -allRegions -latestTime")
-    foam(target, command, "solver.log", cancel, deadline, collect)
+    try:
+        runner(target, command, "solver.log", cancel, window.seconds if window else deadline, collect)
+    except TimeoutError:
+        if window and not cancel.is_set():
+            salvage(target, state, spec, start, history.iteration, runner, cancel, progress)
+        raise
     collect()
     at = history.iteration
     require(start < at <= stop and (target / str(at) / state["air"] / "U").is_file(),
             "The native solver did not reconstruct a usable terminal checkpoint.")
-    terminal = convergence(target, settings["monitors"], spec, state, power, settings, history, at)
+    if window and window.requested and at < stop:
+        raise SavedIteration(at)
+    terminal = convergence(target, settings["monitors"], spec, state, power, settings, history, at, start=start)
     require(terminal is not None, "Convergence monitors did not record a complete terminal evaluation window.")
     return at, ("threshold_stop" if stop_requested and at < stop else "iteration_limit"), terminal
 
@@ -434,7 +451,7 @@ def wet_audit(study, target, stamp, state, spec):
     return report, remote
 
 
-def baseline(case, study, state, settings, cancel, progress):
+def baseline(case, study, state, settings, cancel, progress, *, runner=foam, resume_from=0):
     target = study / "baseline"
     if target.exists():
         target.rename(study / ("baseline-attempt-" + uuid.uuid4().hex[:8]))
@@ -453,10 +470,12 @@ def baseline(case, study, state, settings, cancel, progress):
         boundary = target / "constant" / region / "polyMesh/boundary"
         boundary.write_text(re.sub(rf"\b(inlet|outlet){i}\b", r"\1", boundary.read_text()))
         extra_walls.append(set_fluid(target, {**loop, "regime":"laminar"}, state["port_area_m2"][f"inlet{i}"], region))
+    relaxed = set(settings.get("relaxed_sources", state["solids"]))
     for name in state["solids"]:
+        factor = settings.get("source_h_relaxation", 1.0) if name in relaxed else 1.0
         set_solid(target, name, state["materials"][name], settings["ambient_K"],
                   spec["cp_J_kgK"] if liquid else CP_AIR, fluid=fluid, forced=liquid,
-                  radiation=settings["radiation"])
+                  radiation=settings["radiation"], source_h_relaxation=factor)
     temperature_regions = list(settings["monitors"])
     varying = any(material.get("thermal_models") for material in spec["solids"].values())
     if varying or extra_walls:
@@ -476,15 +495,25 @@ def baseline(case, study, state, settings, cancel, progress):
         if models:
             if name not in temperature_regions:
                 temperature_regions.append(name)
-    stop = settings["iterations"] // WRITE_INTERVAL * WRITE_INTERVAL
-    control(target, 0, stop, temperature_regions, wet, fluid=fluid, has_ports=state["has_ports"],
+    if resume_from:
+        source = study / "restart"
+        validate_fields(source, target, state, spec, resume_from)
+        clone(source, target / str(resume_from))
+    stop = resume_from + settings["iterations"] // WRITE_INTERVAL * WRITE_INTERVAL
+    control(target, resume_from, stop, temperature_regions, wet, fluid=fluid, has_ports=state["has_ports"],
             circuits=extra_walls, near_wall=liquid and spec["regime"] != "laminar" and bool(state.get("requires_review")),
             radiation=settings["radiation"])
     put(target / "input-snapshot.json", {"mesh_sha256": state["mesh_sha256"], "operating": spec,
                                         "conditions": settings, "materials": state["materials"]})
-    progress("OpenFOAM v2512 running")
-    stamp, reason, monitors = native_solve(target, spec, state, settings, 0, stop, cancel, progress)
+    progress(f"Resuming OpenFOAM v2512 from iteration {resume_from}" if resume_from else "OpenFOAM v2512 running")
+    window = None
+    if runner is not foam and hasattr(cancel, "deadline"):
+        window = SaveWindow(settings["runtime_limit_h"] * 3600, cancel.deadline)
+    stamp, reason, monitors = native_solve(target, spec, state, settings, resume_from, stop, cancel, progress,
+                                          runner=runner, window=window)
     result = audit_checkpoint(study, target, stamp, stop, reason, monitors, state, settings, spec, progress)
+    if resume_from:
+        result["resume_from_iteration"] = resume_from
     put(target / "audit.json", result)
     return result
 
@@ -581,21 +610,27 @@ def native_volumes(target, name):
     return volume(points, cells)
 
 
-def compile_solver(study, cancel, progress):
+def compile_solver(study, cancel, progress, *, runner=foam):
     directory = study / "native"
     executable = directory / "chtMultiRegionLiquidFoam"
     if executable.is_file():
         return executable
     directory.mkdir(exist_ok=True)
-    for name in ("build.sh", "read_design_alpha.H"):
+    sources = ["build.sh", "read_design_alpha.H"]
+    if runner is not foam and sys.platform == "linux":
+        sources.append("face_map.py")
+    for name in sources:
         shutil.copy2(Path(__file__).with_name("native") / name, directory / name)
     progress("Building the v2512 solver with early design-field registration")
-    foam(directory, "bash /build/build.sh", "build.log", cancel, 600, mount="/build")
+    if runner is foam:
+        foam(directory, "bash /build/build.sh", "build.log", cancel, 600, mount="/build")
+    else:
+        runner(directory, "bash ./build.sh", "build.log", cancel, 600)
     require(executable.is_file(), "Native build did not produce the shared-grid solver.")
     return executable
 
 
-def verify(case, study, stage, state, settings, completed, cancel, progress):
+def verify(case, study, stage, state, settings, completed, cancel, progress, *, runner=foam):
     from .shared_setup import mapped_fields
 
     mode = stage.removeprefix("verify-")
@@ -620,7 +655,7 @@ def verify(case, study, stage, state, settings, completed, cancel, progress):
     )
     require(np.isclose(mapped["strict_diamond_mm3"], previous["V_dia_mm3"], rtol=1e-8, atol=1e-8),
             "The mapped diamond volume differs from the final Design result.")
-    executable = compile_solver(study, cancel, progress)
+    executable = compile_solver(study, cancel, progress, runner=runner)
     (target / "bin").mkdir()
     clone(executable, target / "bin" / executable.name)
     put(target / "input-snapshot.json", {"mesh_sha256": state["mesh_sha256"], "baseline_iteration": start,
@@ -629,8 +664,23 @@ def verify(case, study, stage, state, settings, completed, cancel, progress):
     stop = (start + settings["iterations"]) // WRITE_INTERVAL * WRITE_INTERVAL
     control(target, start, stop, settings["monitors"], [patch["patch"] for patch in state["wet"]],
             fluid=state["air"], has_ports=state["has_ports"], radiation=settings["radiation"])
-    progress("OpenFOAM v2512 running")
-    stamp, reason, monitors = native_solve(target, spec, state, settings, start, stop, cancel, progress, verify=True)
+    if runner is not foam and sys.platform == "linux":
+        from .linux_partition import prepare
+        execution = prepare(target, state, cancel, progress)
+        state = dict(state, ranks=execution["ranks"])
+        snapshot = target / "input-snapshot.json"
+        put(snapshot, dict(read(snapshot), execution=execution))
+    progress(f"OpenFOAM v2512 running · {state['ranks']} MPI ranks")
+    stamp, reason, monitors = native_solve(target, spec, state, settings, start, stop, cancel, progress,
+                                          verify=True, runner=runner)
+    return finish_verification(study, target, stamp, stop, reason, monitors, state, settings, spec,
+                               progress, mapped, mode, previous, base)
+
+
+def finish_verification(study, target, stamp, stop, reason, monitors, state, settings, spec,
+                        progress, mapped, mode, previous, base):
+    """Run identical physical and design checks on live or reconstructed verification fields."""
+    start = base["iteration"]
     result = audit_checkpoint(study, target, stamp, stop, reason, monitors, state, settings, spec, progress)
     for name in settings["design"]:
         text = (target / str(stamp) / name / "betavSolid").read_text()

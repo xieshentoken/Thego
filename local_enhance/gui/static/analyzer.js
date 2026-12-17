@@ -6,8 +6,9 @@
   const {scopes,preferred,fields,label,key}=AnalyzerData;
   const $=id=>document.getElementById(id);
   const ui=chrome(), camera=new Preview3D.Camera();
+  const dismissHelp=AnalyzerHints.bind($,el,options);
   const saved=new URLSearchParams(location.search);
-  const state={a:null,b:null,mode:"single",scope:"",field:"",side:0,selected:[],plane:null,
+  const state={a:null,b:null,mode:"single",scope:"",field:"",overlay:"native",arrowColour:"auto",stressColour:"auto",side:0,selected:[],plane:null,
     range:"global",anchor:null,highlight:null,projection:"orthographic",tool:"orbit",layout:"grid",page:0,pin:null,focus:null,previous:null,pairs:[],views:[],parts:[],visible:[],issues:[]};
   const browser=picker(selectSource,()=>({a:state.a?.id,b:state.mode==="single"?null:state.b?.id}),missingSource,
     ()=>state.a&&state.field?{a:state.a.id,revision:state.a.revision,regions:state.selected.map(r=>r.id),
@@ -26,8 +27,24 @@
   const canCut=()=>["fluid","solid","body","projection"].includes(state.scope);
   const canCombine=()=>["solid","body","projection","patch"].includes(state.scope);
   const eligible=r=>state.scope==="patch"&&state.field?AnalyzerData.has(r,state.field):!!r.fields.length;
-  let loadTask, animation, saveTimer, cache, generation=0, rangePending=false, rangeNote="";
+  let probeSequence=0,loadTask, animation, saveTimer, cache, generation=0, rangePending=false, rangeNote="";
   let session;
+  // Measure through the final CPU draw, independent of browser automation and
+  // the accessibility polling interval. The existing footer exposes the times.
+  let timing={start:0},booting=true;
+  function trackFrame(){
+    if(!state.focus)return;
+    const now=performance.now();
+    if(!timing.first)timing.first=Math.round(now-timing.start);
+    if(!timing.full&&!state.pairs.some(p=>p.layerPending)&&
+       (state.range!=="global"||(!rangePending&&!rangeNote)))
+      timing.full=Math.round(now-timing.start);
+    if(timing.action){
+      timing.last=timing.action+" "+Math.round(now-timing.since)+" ms";
+      timing.action=null;
+    }
+    footer();
+  }
   const accelerator=typeof AnalyzerWebGL==="undefined"?null:AnalyzerWebGL.create(()=>draw());
   const colours=AnalyzerColours.store(saved.get("colour"));
   const colourEditor=AnalyzerColours.editor(colours,state,rebuild,()=>state.range==="global"&&rangePending);
@@ -44,6 +61,9 @@
       side:String(state.side),layout:state.layout,page:String(state.page)});
     if(compare()&&state.b)p.set("b",state.b.id);
     colours.write(p,state.field);
+    if(state.overlay!=="native")p.set("overlay",state.overlay);
+    if(state.arrowColour!=="auto")p.set("arrowColour",state.arrowColour);
+    if(state.stressColour!=="auto")p.set("stressColour",state.stressColour);
     if($("renderer").value==="cpu")p.set("renderer","cpu");
     if($("live-arrows").checked)p.set("liveArrows","1");
     if(state.range==="visible")p.set("range","visible");
@@ -109,11 +129,14 @@
     $("notice-tools").hidden=!items.length;
     $("notice-list").replaceChildren(...items.map(item=>el("li","",item)));
   }
-  function start(){
+  function start(keepPreview=false){
+    if(!keepPreview)AnalyzerProgress.clear();
     releaseSurface();
     loadTask?.abort();clearTimeout(saveTimer);
     loadTask=new AbortController();
-    generation++;cache=null;session=null;rangePending=false;rangeNote="";
+    AnalyzerPlot.clearFrames();
+    if(!booting)timing={start:performance.now()};
+    probeSequence++;generation++;cache=null;session=null;rangePending=false;rangeNote="";
     slices.forgetDraft();
     $("busy").removeAttribute("data-inline");
     state.anchor=null;state.highlight=null;state.hiddenAll=false;state.previous=null;
@@ -163,7 +186,7 @@
     }
   }
   function missingSource(id){
-    const affected=["a","b"].filter(k=>state[k]?.id===id&&AnalyzerSources.temporary(state[k]));
+    const affected=["a","b"].filter(k=>state[k]?.id===id);
     if(!affected.length)return;
     const target=affected.find(k=>k==="a"||compare());
     for(const k of affected)state[k]=null;
@@ -177,13 +200,15 @@
     }
     sources();
     if($("downloads").open)$("downloads").close();
-    blank("Temporary result unavailable. Relink "+target.toUpperCase()+" or import the package again.",true);
+    blank("Result unavailable. Relink "+target.toUpperCase()+" or import the package again.",true);
     $("export").disabled=true;
     return target;
   }
   async function selectSource(which,id){
     const signal=start();
     try{
+      if(which==="a"&&!compare())await AnalyzerProgress.show(id,signal,state.scope,state.selected.map(r=>r.id),state.field,state.plane,state.overlay);
+      if(signal.aborted)return;
       const data=await api("/source/"+AnalyzerSources.key(id),{signal});
       if(signal.aborted)return;
       if(data.id!==id||!Array.isArray(data.regions))throw Error("Invalid source. Select a saved result again.");
@@ -334,7 +359,7 @@
     $("export").disabled=true;
     $("inspect").replaceChildren();
     $("foot").textContent="All parts hidden · Select a part in Geometry";
-    $("field").disabled=$("side").disabled=true;
+    $("field").disabled=$("side").disabled=$("overlay").disabled=true;
     slices.sync();
     clearFields();AnalyzerView.inspect(null,null);markSelected();save();
   }
@@ -350,20 +375,37 @@
        !state.selected.every(r=>AnalyzerData.has(r,state.field))){
       update(false,action);return;
     }
-    const side=state.side;configure();
-    if(state.side!==side){update(false,action);return;}
+    const {side,overlay}=state;configure();
+    if(state.side!==side||state.overlay!==overlay){update(false,action);return;}
     refreshSelection(cache,action);
   }
+  function describeOverlay(select,items,current){
+    options(select,items.map(([id,name])=>[id,name,false,select.id==="overlay"?
+      AnalyzerHelp.overlay(id,state):AnalyzerHelp.colour(id,AnalyzerOverlay.tensor($("overlay").value))]),current);
+  }
+  function explain(){
+    const field=$("field").selectedOptions[0]?.textContent||"";
+    const hint=$("field-hint");
+    let text=AnalyzerHelp.summary(state,$("overlay").value,$("arrows").checked,field);
+    if(state.field==="T"&&!Array.from($("overlay").options).some(o=>o.value==="flux"))
+      text+=(text?"\n":"")+(state.scope==="patch"?"Select a volume for heat flux.":
+        "Heat flux needs a matching thermal archive and conductivity.");
+    hint.textContent=text;
+    hint.hidden=!text;
+  }
   function configure(){
+    dismissHelp();
     const patches=state.scope==="patch"?regions():null;
     const choices=patches?AnalyzerData.patchFields(patches):fields(state.selected,!!state.plane);
     const hasFlux=choices.some(x=>x.id==="T_flux");
     if(state.field==="T_flux"&&!hasFlux)state.field="T";
     state.field=choices.find(x=>x.id===state.field)?.id||choices[0]?.id||"";
     const f=choices.find(x=>x.id===state.field);
-    const flux=state.field==="T_flux",temperature=flux||state.field==="T";
-    options($("field"),choices.filter(v=>v.id!=="T_flux").map(v=>[v.id,label(v),false,AnalyzerData.fieldHelp(v)]),flux?"T":state.field);
-    $("flux-label").hidden=!temperature;
+    const flux=state.field==="T_flux";
+    options($("field"),choices.filter(v=>v.id!=="T_flux").map(v=>[v.id,label(v),false,AnalyzerHelp.field(v,state)]),flux?"T":state.field);
+    const layer=AnalyzerOverlay.configure(state,choices,describeOverlay,$);
+    state.tensorOverlay=AnalyzerOverlay.tensor(layer);
+    $("flux-label").hidden=!flux;
     $("heat-flux").disabled=!hasFlux;
     $("heat-flux").checked=flux&&$("arrows").checked;
 
@@ -372,29 +414,17 @@
     const sides=state.selected[0]?.sides||[];
     if(sides.length<2)state.side=0;
     $("side-label").hidden=sides.length<2;
-    options($("side"),sides.map((s,i)=>[i,state.selected.length>1?(i?"Second side":"First side"):s]),state.side);
+    options($("side"),sides.map((s,i)=>[i,state.selected.length>1?(i?"Second side":"First side"):s,false,AnalyzerHelp.side(i,state.selected.length>1)]),state.side);
     if(!cache||!state.pairs.length){
-      $("vectors").hidden=!f?.vector;
+      $("vectors").hidden=!f?.vector&&layer==="native";
       $("deform-label").hidden=true;
     }
-    let hint="";
-    if(flux){
-      hint=state.mode==="difference"?"Colour · ΔT. Arrows · Δq (B − A), W/m².":
-        "3D length ∝ |q| · W/m². ⊙ toward · ⊗ away.";
-      if(state.scope==="fluid")hint+=" Conduction only.";
-      if(state.scope==="body"||state.scope==="projection")hint+=" From mapped temperatures.";
-    }else if(temperature&&!hasFlux)hint=state.scope==="patch"?"Select a volume for heat flux.":
-      "Heat flux needs a matching thermal archive and conductivity.";
-    else if(f?.id==="slice_normal")hint="Section stress · Tension + / compression −. Arrows show shear.";
-    else if(f?.id==="normal")hint="Tension + / compression −. Arrows show shear.";
-    else if(f?.vector&&state.mode==="difference")hint="Colour shows ‖vB‖ − ‖vA‖. Arrows show vB − vA.";
-    else if(state.scope==="fluid"&&f?.id==="speed")hint="Scalar speed.";
-    if(f?.vector&&state.mode==="difference")hint+=" B − A has its own arrow scale.";
-    $("field-hint").textContent=hint;$("field-hint").hidden=!hint;
+    explain();
     return f;
   }
   async function update(restore=false,action=null){
-    const signal=start(),f=configure();
+    const signal=start(!compare()&&!state.plane&&($("busy").dataset.quantity===(state.field==="U"?"speed":state.field||"T"))&&state.selected.length===1&&
+      $("busy").dataset.preview===state.selected[0].id),f=configure();
     if(!restore)state.page=0;
     persist();
     if(!state.a){blank("Select reference A.");return;}
@@ -410,7 +440,7 @@
         state.anchor={center:frame.slice(0,3),radius:frame[3],maxMotion:frame[4],eyeRadius:frame[5]};
     }
     const volumeField=f.id.startsWith("slice_")?state.selected[0].fields.find(item=>item.id==="vm"):f;
-    session=AnalyzerSliceSession.create(api,{a:state.a,b:compare()?state.b:null,field:f,volumeField,side:state.side,signal});
+    session=AnalyzerSliceSession.create(api,{a:state.a,b:compare()?state.b:null,field:f,volumeField,side:state.side,overlay:state.overlay,signal});
     cache=session.at(state.plane);
     if(restore&&saved.get("visible")==="none"){hideAll();return;}
     await refreshSelection(cache,action);
@@ -426,7 +456,9 @@
     if(state.hiddenAll){
       cache=session.at(plane);hideAll();return;
     }
+    const previous=state.overlay,quantity=state.field;
     const field=configure();
+    if(previous!==state.overlay||quantity!==state.field){update();return;}
     if(!field){blank("No common quantity. Select a different region.");return;}
     cache=session.at(plane,field);
     refreshSelection(cache);
@@ -461,6 +493,7 @@
   async function refreshSelection(store,action){
     const token=++generation;
     const wanted=state.selected;
+    AnalyzerPlot.clearFrames();
     store.retain(wanted);
     const missing=wanted.filter(r=>!(store.ready?store.ready(r):store.get(r.id)));
     const issues=[];
@@ -523,15 +556,36 @@
     if(state.pin&&!pairs.some(p=>p.region.id===state.pin.region)){state.pin=null;clearFields();}
     store.selection=state.selected.slice();
     state.issues=[...new Set(issues)];
+    AnalyzerProgress.clear();
     $("busy").hidden=$("empty").hidden=true;$("export").disabled=false;
     $("deform-label").hidden=!pairs.some(p=>p.a.displacement||p.b?.displacement);
-    $("vectors").hidden=!pairs.some(p=>p.a.vectors||p.b?.vectors);
+    $("vectors").hidden=!pairs.some(p=>p.a.vectors||p.b?.vectors||p.a.extras?.glyph_MPa);
     $("match").hidden=!compare();
     const incompatible=compare()&&pairs.some(pair=>pair.reason&&!pair.delta);
     if(!state.views.length||incompatible)$("match").open=incompatible;
     alert($("message"),failures.join(" · "),!!failures.length);
     notices(state.issues.filter(item=>!failures.includes(item)));
+    $("export").disabled=pairs.some(p=>p.layerPending);
     rebuild();slices.sync();save();
+    if(pairs.some(p=>p.layerPending)){
+      // Independent range summaries can overlap the requested tensor layer.
+      globalRange(store);
+      try{
+        for(const pair of pairs){
+          await AnalyzerCache.loadAxes(api,pair,store.signal);
+          if(token!==generation||store!==cache||store.signal.aborted)return;
+        }
+      }catch(err){
+        if(token!==generation||store!==cache||store.signal.aborted)return;
+        if(err instanceof AnalyzerCache.Changed){invalidate(err.message);return;}
+        alert($("message"),"Overlay unavailable · "+err.message+" · Reselect the overlay to retry.",true);
+        $("foot").textContent="Scalar field only · Overlay unavailable";
+        return;
+      }
+      $("vectors").hidden=false;
+      $("export").disabled=false;
+      rebuild();slices.sync();
+    }
     globalRange(store);
   }
   function rebuild(){
@@ -598,6 +652,7 @@
     for(const id of ["px","py","pz","sample"])$(id).value="";
   }
   function clearPin(){
+    probeSequence++;
     state.pin=null;
     clearFields();
     select(state.focus);
@@ -613,8 +668,9 @@
     const checks=compare()?[item.pair.match,item.pair.delta?"B − A available":"No difference"]:[AnalyzerSources.status(state.a)];
     const hint=slices.picking?"Pick a sample for the slice · Esc to cancel":$("opacity").value==="0"?"Model hidden":state.tool!=="probe"?"":state.pin?
       "Probe · Click empty space to clear":"Probe · Click the front surface to pin a sample";
-    const note=state.range==="global"?(rangePending?"Loading global range…":rangeNote):"";
-    $("foot").title=note;
+    const note=state.pairs.some(p=>p.layerPending)?"Scalar field ready · Loading principal stress overlay…":state.range==="global"?(rangePending?"Loading global range…":rangeNote):"";
+    $("foot").title=[note,timing.first&&"First draw "+timing.first+" ms",
+      timing.full&&"Full view "+timing.full+" ms",timing.last].filter(Boolean).join(" · ");
     $("foot").textContent=[hint,note,...checks,$("extrema").checked?"* Hidden sample":"",state.plane?"Slice · "+AnalyzerSliceSession.caption(state.plane):"",item.plot.location].filter(Boolean).join(" · ");
   }
   function tool(value){
@@ -631,8 +687,35 @@
     }else if(!state.pin)$("probe-section").open=false;
     footer();
   }
-  function select(item,index,passive=false){
+  async function queryProbe(item,target){
+    const seq=++probeSequence,store=cache,pair=item.pair,since=performance.now();
+    const current=()=>seq===probeSequence&&store===cache&&!store.signal.aborted&&state.pairs.includes(pair);
+    try{
+      const body={selection:pair.request,token:pair.skin.token,role:item.role,...target};
+      const detail=await api("/probe",{body,signal:store.signal});
+      if(!current())return;
+      if(detail.token!==pair.skin.token||!detail[item.role]||!Number.isInteger(detail.index)
+         ||detail.index< -1||detail.index>=item.plot.values.length)throw new AnalyzerCache.Changed();
+      const active=state.parts.find(v=>v.pair===pair&&v.role===item.role);
+      if(active){
+        Object.assign(timing,{action:"Probe",since});
+        select(active,detail.index,false,detail);
+      }
+    }catch(err){
+      if(!current())return;
+      if(err instanceof AnalyzerCache.Changed){invalidate(err.message);return;}
+      $("sample-message").textContent=err.message;
+      $("sample-message").hidden=false;
+    }
+  }
+  function select(item,index,passive=false,detail=null){
     if(!item)return;
+    if(!passive)probeSequence++;
+    if(item.pair.skin&&!detail&&index!==undefined){
+      if(typeof index==="object")return queryProbe(item,index);
+      if(Number.isInteger(index)&&index>=0&&index<item.plot.ids.length&&!slices.picking)
+        return queryProbe(item,{sample:item.plot.ids[index]});
+    }
     if(!passive)state.highlight=item.region.id;
     state.focus=item;
     if(!state.visible.some(v=>v.series.includes(item))){
@@ -642,10 +725,10 @@
     $("inspect").value=String(state.parts.indexOf(item));
     $("inspect").title=$("inspect").selectedOptions[0]?.textContent||"";
     for(const view of state.visible)view.block.toggleAttribute("data-active",view.series.includes(item));
-    const picked=Number.isInteger(index)&&index>=0&&index<item.plot.values.length;
-    if(picked&&slices.picking){slices.finishPick(item.plot.xyz[index]);return;}
+    const picked=!!detail||Number.isInteger(index)&&index>=0&&index<item.plot.values.length;
+    if(picked&&slices.picking){slices.finishPick(detail?.[item.role].xyz[0]||item.plot.xyz[index]);return;}
     if(picked){
-      state.pin={index,role:item.role,linked:Boolean(item.pair.delta),region:item.region.id};
+      state.pin={index,detail,role:item.role,linked:Boolean(item.pair.delta),region:item.region.id};
       const tree=$("tree"),row=tree.querySelector("[data-picked]");
       const selected=Array.from(tree.children).find(r=>r.dataset.region===item.region.id);
       if(selected&&selected!==row&&!$("selection").hidden){
@@ -656,7 +739,7 @@
       state.pin=null;
       clearFields();
     }
-    if(state.pin)["px","py","pz"].forEach((id,i)=>{$(id).value=String(item.plot.xyz[state.pin.index][i]);});
+    if(state.pin)["px","py","pz"].forEach((id,i)=>{$(id).value=String((state.pin.detail?.[item.role].xyz[0]||item.plot.xyz[state.pin.index])[i]);});
     markSelected();
     AnalyzerView.inspect(item,state.pin,select);
     AnalyzerView.compatibility(item.pair);
@@ -670,6 +753,8 @@
       slice:slices.settings(),
       edges:$("edges").checked,extrema:$("extrema").checked,opacity:Number($("opacity").value)/100,
       keepArrows:$("live-arrows").checked,
+      overlay:$("overlay").value,tensor:state.tensorOverlay,overlayColour:$("overlay-colour").value,
+      overlayLabel:AnalyzerOverlay.labels[$("overlay").value],
       arrows:!$("vectors").hidden&&$("arrows").checked,density:$("density").value,
       multiplier:Number($("scale").value),vectorScale:state.field==="T_flux"?72:42,
       deform:$("deform-label").hidden?0:Math.min(10000,Math.max(0,Number($("deform").value)||0)),
@@ -693,7 +778,8 @@
   }
   function paint(dragging){
     if(!state.pairs.length)return;
-    const cfg=display(),views=state.visible;
+    const cfg=display(),original=state.visible;
+    const views=dragging?AnalyzerNavigation.scene(original,cfg):original;
     $("live-arrows").disabled=!cfg.arrows;
     const reason=$("renderer").value==="cpu"?"CPU selected":
       accelerator?AnalyzerWebGL.unsupported(views,cfg):"WebGL module unavailable";
@@ -708,14 +794,16 @@
       // the same surface buffers until the selection, field or fit changes.
       warmup=setTimeout(()=>{
         if(views!==state.visible||!state.pairs.length)return;
-        if(!accelerator.prepare(views,cfg))renderingStatus("CPU",accelerator.reason);
+        if(!accelerator.prepare(AnalyzerNavigation.scene(views,cfg),cfg))renderingStatus("CPU",accelerator.reason);
         else if($("render-status").textContent!=="WebGL 2")renderingStatus("WebGL 2 ready");
       },80);
     }
-    for(const view of views){
+    for(const [index,view] of views.entries()){
       view.tip.hidden=true;
       AnalyzerPlot.draw(view,camera,{...cfg,dragging});
+      if(dragging)original[index].frame=view.frame;
     }
+    if(!dragging&&(!timing.full||timing.action))trackFrame();
     if(dragging&&!reason){
       const success=views.length&&views.every(v=>v.frame?.navigationOnly);
       renderingStatus(success?"WebGL 2":"CPU",accelerator.reason);
@@ -734,8 +822,19 @@
     animation=requestAnimationFrame(()=>paint(dragging));
   }
   function setMode(mode){
+    const since=performance.now();
+    // Both comparison layouts already hold the aligned pair and its exact delta.
+    const reuse=compare()&&mode!=="single"&&state.b&&cache&&!cache.signal.aborted&&
+      state.pairs.length&&$("busy").hidden&&$("empty").hidden;
     state.mode=mode;
-    sources();update();
+    sources();
+    if(reuse){
+      Object.assign(timing,{action:mode==="compare"?"Compare":"Difference",since});
+      state.page=0;
+      configure();rebuild();slices.sync();persist();
+      return;
+    }
+    update();
     if(!state.a)browser.open("a");
     else if(compare()&&!state.b)browser.open("b");
   }
@@ -761,7 +860,8 @@
       state.highlight=null;
       cache.retain(state.selected);
       markSelected();configure();
-      $("busy").hidden=true;$("export").disabled=false;
+      $("busy").hidden=true;$("export").disabled=state.pairs.some(p=>p.layerPending);
+      if($("export").disabled)refreshSelection(cache);
       slices.sync();save();
     };
     $("retry").onclick=async()=>{
@@ -797,14 +897,24 @@
       state.page=0;rebuild();
     };
     for(const button of $("tools").querySelectorAll("button"))button.onclick=()=>tool(button.dataset.tool);
+    $("slice-arrows").addEventListener("change",explain);
     $("scope").onchange=()=>setScope($("scope").value);
     $("renderer").onchange=()=>{releaseSurface();draw();save();};
     window.addEventListener("pagehide",()=>{releaseSurface();accelerator?.dispose();});
     window.addEventListener("pageshow",e=>{if(e.persisted)draw();});
+    $("overlay").onchange=()=>{
+      const mode=$("overlay").value;
+      if(mode==="flux")state.field="T_flux";
+      else if(state.field==="T_flux")state.field="T";
+      state.overlay=mode==="flux"?"native":mode;
+      if(state.plane&&mode==="traction")slices.fullVector();
+      $("arrows").checked=true;
+      update();
+    };
     $("heat-flux").onchange=()=>{
       if(state.field==="T_flux"&&state.pairs.length){
         $("arrows").checked=$("heat-flux").checked;
-        slices.sync();draw();save();return;
+        explain();slices.sync();draw();save();return;
       }
       state.field=$("heat-flux").checked?"T_flux":"T";
       $("arrows").checked=true;
@@ -816,7 +926,9 @@
         state.selected=AnalyzerData.patchSelection(regions(),state.selected,field,state.field);
         fit();
       }
-      state.field=field;update();
+      state.field=field;
+      if(field==="slice_traction"&&state.overlay==="native")slices.fullVector();
+      update();
     };
     $("side").onchange=()=>{state.side=Number($("side").value);update();};
     $("filter").oninput=geometry;
@@ -838,6 +950,7 @@
     $("reset").onclick=()=>{
       for(const id of ["edges","extrema","live-arrows"])$(id).checked=false;
       $("renderer").value="auto";
+      state.overlay="native";state.arrowColour=state.stressColour="auto";
       $("arrows").checked=true;$("deform").value="0";$("density").value="auto";
       $("scale").value="1";$("scale-value").textContent="1×";
       colours.reset();setRange("global");projection("orthographic");opacity(100);tool("orbit");
@@ -846,9 +959,15 @@
     document.addEventListener("keydown",e=>{
       if(e.key==="Escape"&&slices.picking&&!document.querySelector("dialog[open]")){e.preventDefault();slices.finishPick();}
     });
-    for(const id of ["edges","extrema","arrows","live-arrows","density","deform","scale","theme"]){
+    for(const id of ["edges","extrema","arrows","live-arrows","overlay-colour","density","deform","scale","theme"]){
       $(id).addEventListener(id==="theme"?"click":"input",()=>{
         $("scale-value").textContent=$("scale").value+"×";
+        if(id==="overlay-colour"){
+          state[state.tensorOverlay?"stressColour":"arrowColour"]=$("overlay-colour").value;
+          for(const option of $("overlay").options)
+            option.setAttribute("aria-description",AnalyzerHelp.overlay(option.value,state));
+        }
+        if(id==="arrows"||id==="overlay-colour")explain();
         if(id==="arrows"){
           if(state.field==="T_flux")$("heat-flux").checked=$("arrows").checked;
           slices.sync();
@@ -863,11 +982,13 @@
       e.preventDefault();
       if(!state.focus)return;
       const pos=["px","py","pz"].map(id=>Number($(id).value));
+      if(state.focus.pair.skin)return queryProbe(state.focus,{position:pos});
       select(state.focus,AnalyzerPlot.nearest(state.focus.plot,pos));
     };
     $("sample-form").onsubmit=e=>{
       e.preventDefault();
       if(!state.focus)return;
+      if(state.focus.pair.skin)return queryProbe(state.focus,{sample:$("sample").valueAsNumber});
       const sample=AnalyzerData.sample(state.focus.plot,$("sample").valueAsNumber);
       if(sample.error){
         $("sample-message").textContent=sample.error;
@@ -883,9 +1004,10 @@
       $("clear-cache").disabled=true;
       try{
         await api("/cache",{method:"DELETE"});
+        AnalyzerWire.clear();AnalyzerPlot.clearFrames();
         session?.clear();
         for(const v of state.views)delete v.layers;
-        $("cache-result").textContent="Cache cleared.";
+        $("cache-result").textContent="Memory cache cleared. Manage disk cache in Storage → Settings.";
       }catch(error){$("cache-result").textContent=error.message;}
       finally{$("clear-cache").disabled=false;}
     };
@@ -930,13 +1052,21 @@
         return;
       }
       state.mode=["compare","difference"].includes(saved.get("mode"))?saved.get("mode"):"single";
-      const reference=await api("/source/"+AnalyzerSources.key(matches[0].id),{signal});
+      if(!compare()&&matches[0].solver==="OpenFOAM"&&saved.get("visible")!=="none")
+        await AnalyzerProgress.show(matches[0].id,signal,saved.get("scope"),saved.getAll("region"),saved.get("field"),saved.has("plane"),saved.get("overlay"));
+      if(signal.aborted)return;
+      const getSource=id=>api("/source/"+AnalyzerSources.key(id),{signal});
+      const [reference,second]=await Promise.all([
+        getSource(matches[0].id),
+        compare()&&saved.has("b")?getSource(saved.get("b")).then(data=>({data}),error=>({error})):null
+      ]);
       if(signal.aborted)return;
       if(reference.id!==matches[0].id||!Array.isArray(reference.regions))throw Error("Reference source unavailable. Select a result again.");
       state.a=reference;
       if(compare()&&saved.has("b")){
         sources();
-        const candidate=await api("/source/"+AnalyzerSources.key(saved.get("b")),{signal});
+        if(second.error)throw second.error;
+        const candidate=second.data;
         if(signal.aborted)return;
         if(candidate.id!==saved.get("b")||!Array.isArray(candidate.regions))throw Error("Candidate unavailable. Select B again.");
         state.b=candidate;
@@ -951,6 +1081,9 @@
       state.page=Math.max(0,parseInt(saved.get("page"),10)||0);
       state.scope=saved.get("scope")||"";
       state.field=saved.get("field")||"";
+      state.overlay=saved.get("overlay")||"native";
+      if(["dark","blue","white"].includes(saved.get("arrowColour")))state.arrowColour=saved.get("arrowColour");
+      if(saved.get("stressColour")==="alternate")state.stressColour="alternate";
       state.side=saved.get("side")==="1"?1:0;
       state.selected=saved.getAll("region").map(id=>({id}));
       state.plane=arrayParam("plane",4);slices.read(saved);
@@ -965,6 +1098,7 @@
       if(deform>=0&&deform<=10000)$("deform").value=String(deform);
       sources();setup(true,true);
     }catch(error){if(!signal.aborted)blank(error.message,true);}
+    finally{booting=false;}
   }
   boot();
 })();

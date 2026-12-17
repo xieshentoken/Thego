@@ -16,6 +16,7 @@ from optimizer.mma_driver import InfeasibleProblem, finalize, prechecks, run_pro
 from optimizer.voxel_map import VoxelBackend
 
 from .problem1_diagnostic import Problem1Diagnostic
+from .drift_review import reviewed
 from .solver import Cancelled, geometry_fields
 from .transfer import cell_parents
 
@@ -50,6 +51,13 @@ def workflow_config(raw: dict, case: Path, study: Path, bound: dict, settings: d
             part = deepcopy(original) if original.get("role") == "heatsink" else {
                 "role": "heatsink", "material": dict(defaults["heatsink"])}
             part["material"].update(k_Cu=spec["k"][0], rho_Cu=spec["rho"], cp_Cu=spec["cp"])
+            # Operating files supply copper and filler density. Keep explicit part
+            # overrides, and resolve missing particle inputs from this frozen study only.
+            if (bound.get("mesh_kind") == "shared-tet" and bound.get("cooling_mode") == "liquid"
+                    and part.get("composite_model", "particles") in ("particles", "dem")):
+                for key in ("k_d", "d_um", "R_dc"):
+                    if key in raw.get("materials", {}):
+                        part["material"].setdefault(key, raw["materials"][key])
         else:
             role = "chip" if name in settings["monitors"] else "fixed"
             saved_role = previous.get(str(id), {}).get("role")
@@ -124,7 +132,8 @@ def run_optimization(case: Path, study: Path, state: dict, settings: dict, raw: 
                      mode: str, baseline: dict, cancel, progress, *, allow_test_baseline: bool = False
                      ) -> tuple[dict, Path]:
     test_baseline = allow_test_baseline and baseline.get("accepted_for_test", False)
-    if not baseline["accepted"] and not test_baseline:
+    manual = reviewed(study, baseline) if not baseline["accepted"] and not test_baseline else None
+    if not baseline["accepted"] and not test_baseline and not manual:
         raise ValueError("An accepted OpenFOAM baseline is required.")
     progress("Assembling the FEM and checking the copper replay")
     if mode == "problem1" and settings.get("copper_rise_reduction_percent") is not None:
@@ -207,6 +216,10 @@ def run_optimization(case: Path, study: Path, state: dict, settings: dict, raw: 
                    baseline_transfer={"CFD_peak_K": baseline["peak_K"], "CFD_iteration": baseline_iteration,
                                       "study_id": study.name, "FEM_pure_Cu_K": zero.T_max,
                                       "replay_difference_K": difference, **sensitivity})
+    if manual:
+        summary["baseline_transfer"].update(acceptance="manual_peak_drift", review=manual,
+                                             checks=baseline["checks"], replay_passed=replay_passed)
+        summary["notes"].append("User accepted baseline peak drift. CFD convergence audit remains unverified.")
     lineage = study / "derived.json"
     if lineage.is_file():
         origin = json.loads(lineage.read_text())

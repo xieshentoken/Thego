@@ -127,22 +127,25 @@ def test_disconnect_stops_after_current_region(results, monkeypatch):
     assert r.status_code == 400 and loaded == ["first"]
 
 
-def test_n001_solid_range_matches_real_openfoam_checkpoint():
+def test_reference_solid_range_matches_real_openfoam_checkpoint():
+    from .analyzer_reference import reference
+
     root = os.environ.get("THEGO_ANALYZER_FIXTURES")
     if not root:
-        pytest.skip("Requires isolated N001-RX fixtures")
+        pytest.skip("Requires isolated example assembly fixtures")
+    ref = reference("thermal")
     with client(Path(root).resolve()) as c:
         src = next(
             item
             for item in c.get(BASE + "sources").json()
-            if item["study"] == "7e5f2712d6f8" and item["stage"] == "baseline"
+            if item["study"] == ref["study"] and item["stage"] == "baseline"
         )
-        q = dict(a=src["id"], field="T", region="solid:EIC_A")
-        response = c.post(OVERVIEW, json=dict(q, regions=["solid:EIC_A", "solid:EIC_B"]))
+        q = dict(a=src["id"], field="T", region=f"solid:{ref['chip']}")
+        response = c.post(OVERVIEW, json=dict(q, regions=[f"solid:{ref['chip']}", f"solid:{ref['second_chip']}"]))
         assert response.status_code == 200 and len(response.content) < 2048
         result = response.json()
         assert not result["issues"] and len(result["regions"]) == 2
-        assert result["regions"][0]["a"]["stats"]["max"] == pytest.approx(357.3186914143, abs=1e-5)
+        assert result["regions"][0]["a"]["stats"]["max"] == pytest.approx(ref["peak_K"][0], abs=1e-5)
         full = c.post(BASE + "view", json=q).json()
         assert full["revision"] == result["revision"]
         assert full["a"]["stats"]["max"] == result["regions"][0]["a"]["stats"]["max"]

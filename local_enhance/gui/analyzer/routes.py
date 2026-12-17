@@ -12,16 +12,26 @@ from threading import BoundedSemaphore
 from zipfile import BadZipFile
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from ..cases import require_workbench_origin
 from . import bundles, catalog, export, preview
+from . import field_preview, skin, studies, wire
 from .presentation import save_alias
 from .section import EmptySection
 from .service import Overview, Selection, Service, stamp
+
+
+class CacheLimit(BaseModel):
+    limit: int = Field(strict=True, ge=0, le=16384)
+
+
+class Visibility(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    hidden: bool
 
 
 class Alias(BaseModel):
@@ -81,7 +91,19 @@ def router(root, static):
     def sources(response: Response):
         response.headers["Cache-Control"] = "no-store"
         with service.lock, errors():
-            return list(preview.listing(service.records().values()))
+            return list(preview.listing(studies.annotate(root(), service.records().values())))
+
+    @api.get("/api/analyzer/study/{key}/diagnostics")
+    def diagnostics(key: str, response: Response):
+        response.headers["Cache-Control"] = "no-store"
+        with service.lock, errors():
+            return studies.diagnostics(root(), key)
+
+    @api.put("/api/analyzer/study/{key}/visibility")
+    def visibility(key: str, body: Visibility, request: Request):
+        require_workbench_origin(request)
+        with service.lock, errors():
+            return studies.visibility(root(), key, body.hidden)
 
     @api.get("/api/analyzer/source/{key}/surface/{digest}")
     def surface(key: str, digest: str, request: Request):
@@ -104,22 +126,108 @@ def router(root, static):
                 raise ValueError("Temporary imports are read-only.")
             return {"id": key, "alias": save_alias(service.root(), key, body.alias)}
 
+    @api.get("/api/analyzer/source/{key}/field-preview")
+    def loading_preview(key: str, region: str = "", field: str = "T"):
+        with previews, errors():
+            with service.lock:
+                src = service.lookup(key)
+                hot = service.has_field(key, region, field)
+            data = None if hot else field_preview.load(src, region, field)
+            headers = {"Cache-Control": "no-store"}
+            if data is None:
+                return Response(status_code=204, headers=headers)
+            return Response(json.dumps(data, allow_nan=False, separators=(",", ":")),
+                            media_type="application/json", headers=headers)
+
     @api.get("/api/analyzer/source/{key}")
-    def source(key: str, response: Response):
+    def source(key: str, request: Request, response: Response):
         response.headers["Cache-Control"] = "no-store"
         with service.lock, errors():
-            return service.describe(service.lookup(key))
+            record = service.describe(service.lookup(key))
+        # Large structural records repeat the field catalogue on each patch.
+        # Avoid a recursive framework conversion of already JSON-native values.
+        if len(record.get("regions", ())) < 100:
+            return record
+        try:
+            data = json.dumps(record, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
+        except TypeError:
+            return record
+        headers = {"Cache-Control": "no-store", "Vary": "Accept-Encoding"}
+        if "gzip" in request.headers.get("accept-encoding", ""):
+            data = gzip.compress(data, compresslevel=1)
+            headers["Content-Encoding"] = "gzip"
+        return Response(data, media_type="application/json", headers=headers)
+
+    @api.get("/api/storage/analyzer/cache")
+    def disk_usage():
+        with errors():
+            return service.disk.settings()
+
+    @api.put("/api/storage/analyzer/cache")
+    def disk_limit(request: Request, body: CacheLimit):
+        require_workbench_origin(request)
+        with errors():
+            return service.disk.settings(limit=body.limit)
+
+    @api.delete("/api/storage/analyzer/cache")
+    def disk_clear(request: Request):
+        require_workbench_origin(request)
+        with errors():
+            return service.disk.settings(clear=True)
+
+    def binary(chunks, media):
+        headers = {"Cache-Control": "no-store", "Vary": "Accept, X-Thego-Geometry, X-Thego-Skin",
+                   "Content-Length": str(sum(map(len, chunks)))}
+        return StreamingResponse(wire.stream(chunks), media_type=media, headers=headers)
+
+    @api.post("/api/analyzer/axes")
+    def axes(request: Request, body: skin.Query):
+        require_workbench_origin(request)
+        with errors():
+            return binary(skin.layer(service, body), skin.LAYER)
+
+    @api.post("/api/analyzer/probe")
+    def probe(request: Request, body: skin.Probe):
+        require_workbench_origin(request)
+        with errors():
+            return skin.probe(service, body)
 
     @api.post("/api/analyzer/view")
     def view(request: Request, selection: Selection):
         require_workbench_origin(request)
         with errors():
+            compact = request.headers.get("x-thego-skin") == "1" and skin.eligible(selection)
             with service.lock:
-                info, plots, _ = service.view(selection)
+                info, plots, _ = service.view(selection, defer=True) if compact else service.view(selection)
+            if compact:
+                chunks = skin.prepare(service, selection, info, plots, request.headers.get("x-thego-geometry"))
+                if chunks is not None:
+                    return binary(chunks, skin.MEDIA)
+                if selection.overlay != "native":
+                    from .overlays import principal
+                    plots = {k: principal(f, selection.overlay, k == "delta") for k, f in plots.items()}
+            media = wire.PAIR_MEDIA if selection.b else wire.MEDIA
+            if (
+                media in request.headers.get("accept", "")
+                and not selection.plane
+                and all(p.location == "cell" and len(p.triangles) > 0 for p in plots.values())
+                and max(len(p.values) for p in plots.values()) >= 40000
+            ):
+                known = request.headers.get("x-thego-geometry")
+                headers = {"Cache-Control": "no-store", "Vary": "Accept, X-Thego-Geometry"}
+                if selection.b or selection.overlay in ("axis1", "axis3", "ellipsoid"):
+                    chunks = wire.packet(info, plots, known)
+                    headers["Content-Length"] = str(sum(map(len, chunks)))
+                    return StreamingResponse(wire.stream(chunks), media_type=media, headers=headers)
+                return Response(
+                    wire.encode(info, plots, known,
+                                service.display_stats(selection, info["revision"]["a"], plots["a"])),
+                    media_type=media, headers=headers,
+                )
             data = json.dumps(
                 export.display(info, plots), ensure_ascii=False, allow_nan=False, separators=(",", ":")
             ).encode()
-            headers = {"Cache-Control": "no-store", "Vary": "Accept-Encoding"}
+            headers = {"Cache-Control": "no-store", "Vary": "Accept, Accept-Encoding"}
             if len(data) > 65536 and "gzip" in request.headers.get("accept-encoding", ""):
                 data = gzip.compress(data, compresslevel=1)
                 headers["Content-Encoding"] = "gzip"
@@ -132,7 +240,12 @@ def router(root, static):
         regions, issues = [], []
         with errors():
             revision = await run_in_threadpool(service.revisions, selection)
-            for region in dict.fromkeys(selection.regions):
+            batch = await run_in_threadpool(service.temperature_batch, selection, revision)
+            if batch is None:
+                batch = await run_in_threadpool(service.structural_batch, selection, revision)
+            if batch is not None:
+                regions = batch
+            for region in (() if batch is not None else dict.fromkeys(selection.regions)):
                 if await request.is_disconnected():
                     raise HTTPException(400, "Overview cancelled.")
                 q = selection.model_copy(update={"region": region})

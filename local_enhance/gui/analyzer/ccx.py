@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from hashlib import sha256
 
@@ -12,7 +13,8 @@ import numpy as np
 from optimizer.cht.shared_mesh import require
 from optimizer.mechanics import analyzer, results
 
-from . import heat_flux
+from . import heat_flux, ccx_source
+from .disk_cache import fingerprint
 from .ccx_source import read, thermal_source, transfer_paths
 from .section import unit_normal
 from .types import Field
@@ -34,10 +36,10 @@ LABELS = {
     "vd": ("Diamond volume fraction", "%"),
     "warp": ("Warpage · fitted plane", "µm"),
     "U": ("Displacement", "µm"),
-    "normal": ("Combined · normal + shear vectors", "MPa"),
-    "shear": ("Shear · magnitude and direction", "MPa"),
+    "normal": ("Normal stress", "MPa"),
+    "shear": ("Shear magnitude", "MPa"),
     "traction": ("Traction 3D", "MPa"),
-    "slice_normal": ("Slice normal stress + shear vectors", "MPa"),
+    "slice_normal": ("Slice normal stress", "MPa"),
     "slice_shear": ("Slice shear stress", "MPa"),
     "slice_traction": ("Slice traction", "MPa"),
     **{k: (f"Stress {k[1:].upper()}", "MPa") for k in STRESS[3:]},
@@ -134,8 +136,8 @@ def _regions(src, record=None):
             yield item, tag, p
 
 
-def describe(src):
-    ds = read(src)
+def describe(src, *, dataset=None):
+    ds = dataset if dataset is not None else read(src)
     info = ds.report
     metrics = {k: v for k, v in ds.metrics.items() if isinstance(v, (str, int, float))}
     metrics.update(nodes=len(ds.mesh.points_mm), elements=len(ds.mesh.entity))
@@ -153,17 +155,64 @@ def describe(src):
     return dict(regions=regions, metrics=metrics, warnings=warnings, conditions=conditions)
 
 
-def _cell_value(ds, key, ids):
+def _take(array, ids):
+    # Body IDs are commonly contiguous. Patch IDs may repeat or be unordered.
+    if len(ids) and ids[-1] - ids[0] == len(ids) - 1 and (np.diff(ids) == 1).all():
+        return array[ids[0] : ids[-1] + 1]
+    return array[ids]
+
+
+def _von_mises(tensor):
+    """Scalar part of results.invariants without computing unused eigenvalues."""
+    xx, yy, zz, xy, yz, zx = tensor.T
+    return np.sqrt(((xx - yy) ** 2 + (xx - zz) ** 2 + (yy - zz) ** 2) / 2 + 3 * (xy**2 + yz**2 + zx**2))
+
+
+def verified_scalars(src, ds, disk, field):
+    """Use a saved scalar only after byte comparison against the reference tensor evaluation."""
+    prefix = "recheck/" if src["stage"] == "recheck" else ""
+    name = prefix + "fields.npz"
+    digest = ds.report["files"][name]
+    keys = ("principal", "minimum") if field in STRESS[1:3] else (field,)
+    key = fingerprint("invariants", np.__version__, digest, keys)
+    entry = disk.get(key)
+    if entry is not None and not entry[0]:
+        return {}
+    saved = ccx_source.optional_scalars(src, name, digest, keys)
+    if entry is not None:
+        return {k: saved[k] for k in entry[0] if k in saved}
+    verified = {}
+    if field == "strain" and "E" in ds.fields and "strain" in saved:
+        expected = _von_mises(ds.fields["E"]) * (2e6 / 3)
+        actual = saved["strain"] * 1e6
+        if actual.shape == expected.shape and actual.tobytes() == expected.tobytes():
+            verified["strain"] = saved["strain"]
+    elif saved and "S" in ds.fields:
+        stress = ds.fields["S"]
+        target = (_von_mises(stress),) if field == "vm" else results.invariants(stress)[1:]
+        for k, expected in zip(keys, target):
+            if k in saved and saved[k].shape == expected.shape and saved[k].tobytes() == expected.tobytes():
+                verified[k] = saved[k]
+    disk.put(key, list(verified))
+    return verified
+
+
+def cell_value(ds, key, ids, scalars=None):
+    if scalars and key in scalars:
+        values = _take(scalars[key], ids)
+        return values * 1e6 if key == "strain" else values
     if key == "vd":
         return ds.fields[key][ids] * 100
     if key in STRESS:
-        s = ds.fields["S"][ids]
-        if key in STRESS[:3]:
+        s = _take(ds.fields["S"], ids)
+        if key == "vm":
+            return _von_mises(s)
+        if key in STRESS[1:3]:
             return results.invariants(s)[STRESS.index(key)]
         return s[:, COMPONENTS.index(key[1:])]
     e = ds.fields["E"][ids]
     if key == "strain":
-        return results.invariants(e)[0] * (2e6 / 3)
+        return _von_mises(e) * (2e6 / 3)
     # CalculiX DAT exy, eyz, exz are tensor shear strains.
     factor = 2e6 if key.startswith("gamma_") else 1e6
     return e[:, COMPONENTS.index(key[-2:])] * factor
@@ -182,6 +231,14 @@ def _body(ds, tag):
             faces.append(p.faces[:, ::-1])
             owners.append(p.neighbors)
     require(faces, "Solid has no boundary triangles.")
+    if len(cids) >= 40000:
+        # Exact inverse of the sorted address lists. Avoid millions of binary searches.
+        local = np.full(len(ds.mesh.points_mm), -1, dtype=np.intp)
+        local[nodes] = np.arange(len(nodes))
+        owner = np.full(len(ds.mesh.entity), -1, dtype=np.intp)
+        owner[cids] = np.arange(len(cids))
+        return (nodes, cids, local[np.vstack(faces)], local[ds.mesh.tetrahedra[cids]],
+                np.repeat(owner[np.concatenate(owners), None], 3, axis=1))
     cells = np.searchsorted(nodes, ds.mesh.tetrahedra[cids])
     triangles = np.searchsorted(nodes, np.vstack(faces))
     samples = np.repeat(np.searchsorted(cids, np.concatenate(owners))[:, None], 3, axis=1)
@@ -259,7 +316,16 @@ def _connectivity(ds, nodes, tag):
     include[nodes] = True
     touched = include[mesh.tetrahedra].any(axis=1)
     labels = mesh.entity[touched]
-    used, inverse = np.unique(mesh.tetrahedra[touched], return_inverse=True)
+    if len(nodes) >= 40000:
+        incident = mesh.tetrahedra[touched]
+        seen = np.zeros(len(include), bool)
+        seen[incident] = True
+        used = np.flatnonzero(seen)
+        local = np.empty(len(include), dtype=np.intp)
+        local[used] = np.arange(len(used))
+        inverse = local[incident]
+    else:
+        used, inverse = np.unique(mesh.tetrahedra[touched], return_inverse=True)
     xyz = np.rint(mesh.points_mm[used] * 1e8).astype("<i8")
     order = np.lexsort(xyz.T)
     cells = np.sort(order.argsort()[inverse.reshape(-1, 4)], axis=1)
@@ -270,25 +336,58 @@ def _connectivity(ds, nodes, tag):
     for key in sorted(np.unique(labels), key=ds.names.get):
         rows = cells[labels == key]
         digest.update(json.dumps([ds.names[key], len(rows)]).encode())
-        digest.update(rows[np.lexsort(rows.T)].astype("<i8").tobytes())
+        if len(rows) >= 40000 and len(used) <= 1 << 31:
+            # Two 64-bit keys preserve lexsort's last-column-first ordering.
+            low = (rows[:, 1] << 32) | rows[:, 0]
+            high = (rows[:, 3] << 32) | rows[:, 2]
+            indices = np.lexsort((low, high))
+        else:
+            indices = np.lexsort(rows.T)
+        digest.update(rows[indices].astype("<i8").tobytes())
     return digest.hexdigest()
 
 
-def load(src, region, field, side=0, *, with_tensor=False, thermal=None):
-    ds = thermal.ds if thermal is not None else read(src)
+def _body_geometry(ds, tag, certificates=None):
+    nodes, cids, triangles, cells, samples = _body(ds, tag)
+    points = ds.mesh.points_mm[nodes]
+    if certificates is not None and len(cids) >= 200000:
+        from .compare import verify_unique, Mismatch
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            task = pool.submit(_connectivity, ds, nodes, tag)
+            xyz = points[cells].mean(axis=1)
+            try:
+                verify_unique(xyz, certificates)
+                verify_unique(points, certificates)
+            except Mismatch:
+                # The comparison decides whether these two records can be subtracted.
+                # Even with an ambiguous match each scalar field is still viewable.
+                pass
+            topology = task.result()
+    else:
+        topology = _connectivity(ds, nodes, tag)
+        xyz = points[cells].mean(axis=1)
+    return nodes, cids, triangles, cells, samples, points, _take(ds.volume, cids), topology, xyz, cids + 1
+
+
+def load(src, region, field, side=0, *, with_tensor=False, thermal=None, dataset=None, reuse=None, scalars=None, certificates=None):
+    ds = thermal.ds if thermal is not None else dataset
+    if ds is None:
+        ds = read(src)
     target = next((r for r in _regions(ds, src) if r[0]["id"] == region), None)
     require(target is not None, "Unknown CalculiX body or patch.")
     item, tag, patch = target
     if with_tensor:
-        require(patch is None and field == "Sxx", "A section tensor requires a CalculiX body.")
+        require(patch is None and field in STRESS, "A section tensor requires a CalculiX body.")
     require(side == 0 or (side == 1 and item["kind"] == "interface"), "Invalid observation side.")
     require(
         field in {f["id"] for f in item["fields"]}, item.get("reason") or "Field unavailable in selection."
     )
     unit = LABELS[field][1]
     if patch is None:
-        nodes, cids, triangles, cells, samples = _body(ds, tag)
-        weights = ds.volume[cids]
+        def build():
+            return _body_geometry(ds, tag, certificates)
+        body = reuse(ds.mesh_key, tag, build) if reuse else build()
+        nodes, cids, triangles, cells, samples, points, weights, topology, xyz, ids = body
     else:
         nodes = patch.nodes
         cids = patch.neighbors if side else patch.owners
@@ -296,30 +395,31 @@ def load(src, region, field, side=0, *, with_tensor=False, thermal=None):
         samples = np.repeat(np.arange(len(triangles))[:, None], 3, axis=1)
         weights = patch.area
         cells = None
+        points = ds.mesh.points_mm[nodes]
+        topology = _connectivity(ds, nodes, patch.other if side else tag)
 
-    points = ds.mesh.points_mm[nodes]
     u = ds.fields["U"][nodes] if "U" in ds.fields else None
     geometry = dict(
         points=points,
         triangles=triangles,
         cells=cells,
         displacement=u,
-        topology=_connectivity(ds, nodes, patch.other if side else tag),
+        topology=topology,
     )
     if field in STRESS or field in STRAIN or field == "vd":
-        values = _cell_value(ds, field, cids)
+        values = cell_value(ds, field, cids, scalars)
         if patch is None:
-            xyz = points[cells].mean(axis=1)
+            stress = _take(ds.fields["S"], cids) if with_tensor else None
             return Field(
                 xyz,
                 values,
                 unit,
                 "cell",
-                ids=cids + 1,
+                ids=ids,
                 weights=weights,
                 samples=samples,
                 extras=(
-                    {"S" + c: ds.fields["S"][cids, j] for j, c in enumerate(COMPONENTS[1:], 1)}
+                    {"S" + c: stress[:, j] for j, c in enumerate(COMPONENTS)}
                     if with_tensor
                     else None
                 ),

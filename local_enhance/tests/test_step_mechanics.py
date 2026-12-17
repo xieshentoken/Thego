@@ -134,3 +134,26 @@ def test_existing_immutable_card_to_step_has_bounded_fraction(registry, tmp_path
         restored.curves(np.array([0.1]), [293.15])
     filename.write_text(json.dumps({**raw, "name": "changed"}))
     assert client.get(url).status_code == 409
+
+
+def test_frozen_cte_references_and_opt_in_approximation():
+    law = {"kind":"table", "basis":"secant", "zero_K":300, "points":[[300,10],[400,20]]}
+    binding = bound("cte", law).model_copy(update={"mode":"freeze", "at_K":400.0})
+    part = CadPart(role="fixed", bindings={"cte":binding, "nu":bound("nu", LAWS["nu"]),
+                                          "E":bound("E", {"kind":"constant", "value":100})})
+    card = compile_material(part, 350)
+    assert card.rows[0].cte_ppm == pytest.approx(25) and "Tref 300" in card.cte_conversion
+    kept = compile_material(part, 350, "keep")
+    assert kept.rows[0].cte_ppm == 20 and "approximation" in kept.cte_conversion
+    assert compile_material(part, 400).rows[0].cte_ppm == pytest.approx(30, abs=.001)
+    with pytest.raises(ValueError, match="covering"):
+        compile_material(part, 290)
+    part.bindings["cte"] = bound("cte", LAWS["cte"]).model_copy(update={"mode":"freeze", "at_K":343.15})
+    assert compile_material(part, 293.15).rows[0].cte_ppm == pytest.approx(10)
+
+
+def test_bad_fit_interval():
+    from optimizer.correlations import fit_points
+    for points in ([[350, 1], [250, 2]], [[300, 1], [300, 2]]):
+        with pytest.raises(ValueError, match="increasing"):
+            fit_points(points, 1)

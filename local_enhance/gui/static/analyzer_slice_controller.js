@@ -19,7 +19,7 @@ const AnalyzerSliceController=(()=>{
     }
     function sync(){
       panel.sync({available:available(),plane:state.plane,box:box(),mode,vectorMode,opacity,flipped,
-        vectors:!$("vectors").hidden,arrows:$("arrows").checked,picking:!!pick,busy:!$("busy").hidden});
+        vectors:!$("vectors").hidden&&!state.tensorOverlay,arrows:$("arrows").checked,picking:!!pick,busy:!$("busy").hidden});
     }
     function face(){
       if(!state.plane)return;
@@ -125,10 +125,16 @@ const AnalyzerSliceController=(()=>{
       const p=state.plane||preview;
       if(!p)return null;
       return {normal:p.slice(0,3),offset:p[3],box:box(),mode:state.plane?mode:"preview",
-        vectorMode:state.plane?vectorMode:"full",opacity,flipped,preview};
+        vectorMode:state.plane&&!state.tensorOverlay?vectorMode:"full",opacity,flipped,preview};
     }
     function forgetDraft(){preview=null;}
-    return {sync,forgetPose:()=>{before=null;},off:()=>apply(null),reset,read,write,settings,onOrbit,finishPick,face,forgetDraft,
+    function fullVector(){
+      vectorMode="full";
+      if(mode==="2d"){
+        mode="3d";camera.reset();projection(before?.projection||"orthographic");
+      }
+    }
+    return {sync,fullVector,forgetPose:()=>{before=null;},off:()=>apply(null),reset,read,write,settings,onOrbit,finishPick,face,forgetDraft,
       get context(){return mode==="context"&&!!state.plane;},
       get flat(){return mode==="2d"&&!!state.plane;},get picking(){return !!pick;}};
   }

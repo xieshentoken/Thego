@@ -98,6 +98,27 @@ def warp(points, displacement):
     return (target - target.mean(axis=0)) @ axis * 1000
 
 
+def strength_checks(mesh, materials, vm, tensile, compressive):
+    """Final-load C3D4 element centroid ratios. Never extrapolate a strength limit."""
+    checks = {}
+    for tag, material in materials.items():
+        if not material.allowables:
+            continue
+        ids = np.flatnonzero(mesh.entity == tag)
+        temp = mesh.temperature[mesh.cells[ids]].mean(axis=1)
+        checks[str(tag)] = row = {}
+        for kind, limit in material.allowables.items():
+            if not limit.covers(temp.min(), temp.max()):
+                row[kind] = {"ratio": None, "reason": "outside temperature range"}
+                continue
+            x, y = np.array(limit.points).T
+            stress = vm[ids] if kind == "yield" else (tensile[ids] if kind == "tension" else -compressive[ids])
+            ratio = np.maximum(stress, 0) / np.interp(temp, x, y)
+            i = ratio.argmax()
+            row[kind] = {"ratio": float(ratio[i]), "element": int(ids[i]+1), "temperature_K": float(temp[i])}
+    return checks
+
+
 def evaluate(folder, mesh, backend, settings):
     u, stress, strain = read(folder, mesh, len(settings.steps))
     vm, tensile, compressive = invariants(stress)
@@ -140,6 +161,8 @@ def evaluate(folder, mesh, backend, settings):
         "near_support_elements": int(near.sum()),
         "p99_MPa": float(np.percentile(vm[mask], 99)),
         "strength_ratios": limits,
+        "strength_checks": strength_checks(mesh, settings.materials, vm, tensile, compressive),
+        "base_p99_MPa": float(np.percentile(vm[backend.heatsink], 99)),
     }
     np.savez_compressed(
         folder / "fields.npz",

@@ -1,3 +1,3 @@
-"""Spatially varying thermal-conductivity (Diamond/Cu) topology optimisation workbench, v0.01."""
+"""Thego optimisation workbench."""
 
-__version__ = "0.0.1"
+__version__ = "0.8.1"

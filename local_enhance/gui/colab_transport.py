@@ -69,6 +69,18 @@ for module in ('numpy', 'scipy', 'gmsh'):
     imports[module] = works([py, '-c', 'import ' + module])
 checks = {{'boot': boot, 'python': py, 'machine': platform.machine(), 'ram_bytes':
           os.sysconf('SC_PHYS_PAGES') * os.sysconf('SC_PAGE_SIZE'), 'modules': imports}}
+probe_versions = """
+import json, platform, importlib.metadata as metadata
+versions = dict(Python=platform.python_version())
+for name in ("numpy", "scipy", "pydantic", "gmsh", "scikit-sparse", "pypardiso", "mkl"):
+    try:
+        versions[name] = metadata.version(name)
+    except metadata.PackageNotFoundError:
+        pass
+print(json.dumps(versions))
+"""
+versions = subprocess.check_output([py, '-c', probe_versions], timeout=30)
+checks['versions'] = json.loads(versions)
 checks['openfoam2512'] = works(['/bin/bash','-c', 'foam=$1; shift; source "$foam" && test "$WM_PROJECT_VERSION" = v2512 && command -v chtMultiRegionSimpleFoam',
                               'thego', foam])
 directory = {directory!r}

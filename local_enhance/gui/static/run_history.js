@@ -57,7 +57,7 @@ const RunHistory = (() => {
     const find = selector => document.querySelector(selector);
     const button = find("#runs-btn"), pop = find("#runs-pop"), list = find("#runs-list"), count = find("#runs-count");
     const dialog = find("#run-dialog"), form = find("#run-dialog-form"), title = find("#run-dialog-title");
-    const nameField = find("#run-name-field"), input = find("#run-name"), deleteText = find("#run-delete-text");
+    const nameField = find("#run-name-field"), input = find("#run-name");
     const archiveField = find("#run-archive-field"), archive = find("#run-archive");
     const cancel = find("#run-dialog-cancel"), submit = find("#run-dialog-submit"), error = find("#run-dialog-error");
     const checkpointDialog = find("#checkpoint-dialog");
@@ -190,7 +190,7 @@ const RunHistory = (() => {
             <div class="m">${esc(run.execution)} · ${timestamp(run.mtime)}</div>
             <div class="run-statuses"><span class="run-warn">${run.demo ? "Demo · " : ""}${esc(run.verdict)}</span></div></div>
           <div class="v">${fmt(run.metrics.vm_MPa,1)} MPa<br>${fmt(run.metrics.warpage_um,2)} µm</div>
-          <div class="row-acts"><button data-run-action="open">Open</button><button data-run-action="parent">Parent</button>${globalThis.ThegoAnalyzer?.link(run,"result").outerHTML || ""}</div></div>`;
+          <div class="row-acts"><button data-run-action="open">Open</button><button data-run-action="parent">Parent</button><button data-run-action="provenance" aria-haspopup="dialog">Provenance</button>${globalThis.ThegoAnalyzer?.link(run,"result").outerHTML || ""}</div></div>`;
       }
       const checkpoint = run.kind === "checkpoint";
       const { title, method } = entryLabels(run);
@@ -213,7 +213,7 @@ const RunHistory = (() => {
           : run.parent_study && run.path.endsWith("/baseline/audit.json") && !run.source?.includes("Colab") ? '<button type="button" data-run-action="fields">Prepare fields</button>' : ""}
           <button type="button" data-run-action="audit" aria-haspopup="dialog">Audit</button>`
         : '<button type="button" data-run-action="open">Open</button>';
-      const copy = '<button type="button" data-run-action="copy">Copy path</button>';
+      const copy = '<button type="button" data-run-action="provenance" aria-haspopup="dialog">Provenance</button><button type="button" data-run-action="copy">Copy path</button>';
       const more = checkpoint ? copy : `
         <a data-run-action="export" href="/api/runs/export?path=${encodeURIComponent(run.path)}" download>Export ZIP</a>
         ${copy}
@@ -328,25 +328,29 @@ const RunHistory = (() => {
     }
 
     function edit(mode, run) {
+      if (mode === "delete") {
+        TrashActions.review("run", run.path, async result => {
+          try { await onDelete(result); await refresh(); }
+          catch (e) { report(e.message); }
+        });
+        return;
+      }
       action = mode;
       target = run;
       importProject = mode === "import" ? importTarget : null;
       if (mode === "import" && !importProject) return;
-      const renaming = action === "rename", deleting = action === "delete";
-      title.textContent = renaming ? "Rename run" : deleting ? "Delete run?" : "Import results";
+      const renaming = action === "rename";
+      title.textContent = renaming ? "Rename run" : "Import results";
       nameField.hidden = input.disabled = !renaming;
       archiveField.hidden = archive.disabled = action !== "import";
       find("#run-import-project").textContent = importProject?.name || "";
-      deleteText.hidden = !deleting;
-      find("#run-delete-name").textContent = run?.name || run?.run || "";
       input.value = run?.name || run?.run || "";
       archive.value = "";
-      submit.textContent = renaming ? "Save name" : deleting ? "Delete run" : "Import results";
-      submit.className = deleting ? "act case-danger" : "act primary";
+      submit.textContent = renaming ? "Save name" : "Import results";
+      submit.className = "act primary";
       error.hidden = true;
       dialog.showModal();
       if (renaming) { input.focus(); input.select(); }
-      else if (deleting) cancel.focus();
       else archive.focus();
     }
 
@@ -394,6 +398,39 @@ const RunHistory = (() => {
       if (!row) return;
       const run = entries[Number(row.dataset.runIndex)];
       const mode = event.target.closest("[data-run-action]")?.dataset.runAction;
+      if (mode === "provenance") {
+        const modal = find("#run-provenance");
+        try {
+          const record = await api("/api/runs/provenance?path=" + encodeURIComponent(run.path));
+          const manifest = record["run_manifest.json"], meta = manifest?.submission;
+          const tools = record["tools.json"];
+          modal.querySelector("p").textContent = meta ? "Recorded at submission · " + timestamp(meta.submitted)
+            : "Legacy result · Missing information is unknown.";
+          const values = [
+            ["Thego", meta?.version ? "v" + meta.version : tools?.thego_version],
+            ["Execution", meta?.location || tools?.location],
+            ["Solver", manifest?.solver || tools?.tool],
+            ["Stage", manifest?.stage || run.stage],
+            ["Status", manifest?.status || tools?.status],
+            ["CFD audit", manifest?.metrics?.accepted == null ? "—" : manifest.metrics.accepted ? "Verified" : "Unverified"],
+            ["Python", manifest?.runtime?.Python || tools?.libraries?.Python],
+            ["Build SHA-256", meta?.build_sha256 || tools?.thego_build_sha256]
+          ];
+          const list = modal.querySelector("dl");
+          list.replaceChildren();
+          for (const [key, value] of values) {
+            const term = document.createElement("dt"), desc = document.createElement("dd");
+            term.textContent = key;
+            desc.textContent = value ?? "Unknown";
+            list.append(term, desc);
+          }
+          modal.querySelector("details").open = false;
+          modal.querySelector("details").hidden = !Object.keys(record).length;
+          modal.querySelector("pre").textContent = JSON.stringify(record, null, 2);
+          modal.showModal();
+        } catch (e) { report(e.message); }
+        return;
+      }
       if (mode === "analyze" || (!mode && event.target.closest(".row-acts"))) return;
       if (run.kind === "problem1-diagnostic") {
         close(true);
@@ -450,7 +487,7 @@ const RunHistory = (() => {
       let result;
       try {
         result = mode === "import" ? await api("/api/runs/import", { method: "POST", body: data })
-          : await api("/api/runs", { method: mode === "rename" ? "PATCH" : "DELETE",
+          : await api("/api/runs", { method: "PATCH",
             headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: target.path, name: input.value }) });
       } catch (failure) {
         error.textContent = failure.message;
@@ -466,9 +503,8 @@ const RunHistory = (() => {
       dialog.close();
       try {
         if (mode === "import") await onImport(result, destination.id);
-        if (mode === "delete") await onDelete(result);
         report(mode === "import" ? `Imported ${recordCount(result.runs.length)} into ${destination.name}.`
-          : mode === "rename" ? "Run renamed." : "Run files moved to the run trash.");
+          : "Run renamed.");
       } catch (failure) { report(failure.message); }
       await refresh();
       if (pop.classList.contains("open") && document.activeElement === document.body) projectFilter.focus();

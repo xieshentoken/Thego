@@ -26,7 +26,11 @@ const AnalyzerSliceSession=(()=>{
   }
   function create(api,context,{limit=6,budget=96<<20}={}){
     const {field}=context;
-    const volume=AnalyzerCache.create(api,{...context,field:context.volumeField||field,plane:null});
+    // Cuts obtain overlays from their own samples. The volume for context
+    // geometry must not request traction without a section normal.
+    const cutOnly=field.id.startsWith("slice_")||["shear","traction"].includes(context.overlay)&&!field.vector;
+    const volume=AnalyzerCache.create(api,{...context,field:context.volumeField||field,plane:null,
+      overlay:cutOnly?"native":context.overlay});
     const history=new Map();
     let current=volume;
     function makeSlice(plane,field){

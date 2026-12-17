@@ -19,6 +19,7 @@ import uuid
 from zipfile import BadZipFile
 
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
+from optimizer.cht import drift_review
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, model_validator
 
 from optimizer.cht.binding import MAX_ARCHIVE, bind, digest, materials, stored_solid_volumes_mm3
@@ -41,6 +42,7 @@ from .cad_cases import case_folder
 from .problem1_diagnostics import diagnosis_for_study
 from .projects import ProjectStore
 from .storage_root import MARKER
+from . import provenance
 from .storage_catalog import preserve_upload, record_tools
 from .retention import finish_stage
 
@@ -112,6 +114,8 @@ class Conditions(BaseModel):
     budget_percent: FiniteFloat | None = Field(default=None, gt=0, le=100, strict=True)
     replay_tolerance_K: FiniteFloat = Field(gt=0)
     peak_tolerance_K: FiniteFloat = Field(gt=0)
+    source_h_relaxation: FiniteFloat = Field(default=1.0, strict=True, gt=0, le=1)
+    relaxed_sources: list[str] | None = Field(default=None, min_length=1, max_length=64)
     residual_tolerance: FiniteFloat = Field(default=RESIDUAL_TOLERANCE, gt=0, le=1)
     energy_tolerance: FiniteFloat = Field(gt=0, le=0.10)
     optimization: DiamondOptimization | None = None
@@ -128,6 +132,10 @@ class Conditions(BaseModel):
 
     def snapshot_inputs(self) -> dict:
         exclude = {"optimization", "study_id"}
+        if self.source_h_relaxation == 1.0:
+            exclude.add("source_h_relaxation")
+        if self.relaxed_sources is None or self.source_h_relaxation == 1.0:
+            exclude.add("relaxed_sources")
         if self.inlet_velocity_m_s is None:
             exclude.add("inlet_velocity_m_s")
         if self.budget_percent is None:
@@ -289,8 +297,16 @@ class Workflow:
     def _work(self, job: RunningStage, bound: dict, conditions: dict, raw: dict, results: dict):
         started = time.time()
         path = job.study / "stages.json"
+        submitted = None
         try:
             progress = lambda value: setattr(job, "message", value)
+            submitted = provenance.freeze(
+                job.stage, case=job.case, study=job.study, settings=[conditions, raw, bound],
+                inputs={"parents_sha256": provenance.digest(results),
+                        "conditions_sha256": provenance.digest(conditions),
+                        "materials_sha256": provenance.digest(bound.get("materials")),
+                        "config_sha256": provenance.digest(raw)})
+            atomic_json(job.study / (job.stage + "-submission.json"), submitted)
             shared = bound.get("mesh_kind") in ("shared-tet", "standalone-block")
             if shared and job.stage == "baseline":
                 result = shared_baseline(job.case, job.study, bound, conditions, job.cancel, progress)
@@ -321,6 +337,16 @@ class Workflow:
                     saved = finished.get("result", {}).get("summary")
                     out = (job.case / saved).parent if saved else job.study / job.stage
                     if out.is_dir() and out.resolve().is_relative_to(job.case.resolve()):
+                        from optimizer.cht.solver import IMAGE
+                        if submitted and "result" in finished:
+                            try:
+                                provenance.publish(out, submitted, finished["status"],
+                                                   solver="Thego FEM" if saved else IMAGE)
+                            except (OSError, ValueError) as exc:
+                                log.exception("Could not publish CHT calculation record")
+                                finished["record_error"] = str(exc)
+                                atomic_json(path, phases)
+                                return
                         record_tools(out, "Thego FEM" if saved else "OpenFOAM", started,
                                      status=finished["status"])
                     if finished["status"] == "done":
@@ -411,11 +437,14 @@ class Workflow:
                 grid = study / "mother.npz"
                 path = study / "stages.json"
                 stages = read_case_config(path) if path.is_file() else {}
+                baseline = stages.get("baseline", {}).get("result", {})
+                reviewable = state.get("mesh_kind") == "shared-tet" and drift_review.eligible(baseline)
+                manual = reviewable and (study / "drift-review.json").is_file()
                 shared = state.get("mesh_kind") in ("shared-tet", "standalone-block")
                 config = study / "shared-config.json" if shared else folder / "config.json"
                 snapshot = study / "config-snapshot.json"
                 active_baseline = task is not None and task.study == study and task.stage == "baseline"
-                if (active_baseline or stages.get("baseline", {}).get("status") == "done") and snapshot.is_file():
+                if (active_baseline or manual or stages.get("baseline", {}).get("status") == "done") and snapshot.is_file():
                     config = snapshot
                 raw = read_case_config(config)
                 optimization = raw.get("optimization", {})
@@ -443,6 +472,7 @@ class Workflow:
                     metadata = branches.read(study.resolve()/"derived.json")
                     lineage = {k:metadata[k] for k in ("baseline","iteration","can_verify")}
                 return {"bound": True, "setup_available": True, "id": study.name, "binding": state, "stages": stages,
+                        "reviewable": reviewable, "manual_drift": manual,
                         "mesh_accepted": (study/"mesh-accepted.json").is_file(),
                         "studies": branches.catalogue(folder),
                         "derived": lineage,
@@ -597,6 +627,25 @@ class Workflow:
                         self.active = None
             return {"id": study.name, "binding": state}
 
+        @router.post("/{case}/accept-drift")
+        def accept_drift(case: str, expected: str, request: Request):
+            require_workbench_origin(request)
+            with self.lock, CASE_LOCK:
+                ProjectStore(self.root()).writable_case(case)
+                study = self.current(case_folder(self.root(), case))
+                if not study or study.name != expected or self.busy() or self.regular_busy():
+                    raise HTTPException(409, "Refresh and wait for an idle study.")
+                path = study / "drift-review.json"
+                phase = read_case_config(study / "stages.json").get("baseline", {})
+                if (path.exists() or phase.get("status") != "unverified"
+                        or read_case_config(study / "binding.json").get("mesh_kind") != "shared-tet"):
+                    raise HTTPException(409, "This baseline cannot be reviewed.")
+                try:
+                    atomic_json(path, drift_review.decision(study, phase["result"]))
+                except (KeyError, OSError, ValueError) as exc:
+                    raise HTTPException(422, str(exc)) from exc
+                return {"manual_drift": True}
+
         @router.post("/{case}/start/{stage}", status_code=202)
         def start(case: str, stage: str, request: Request, conditions: Conditions | None = None,
                   expected: str | None = None):
@@ -629,6 +678,13 @@ class Workflow:
                 path = study / "stages.json"
                 phases = read_case_config(path) if path.is_file() else {}
                 completed = {name: info["result"] for name, info in phases.items() if info["status"] == "done"}
+                if (study / "drift-review.json").is_file():
+                    copper = phases["baseline"]["result"]
+                    try:
+                        drift_review.reviewed(study, copper)
+                    except (KeyError, ValueError, OSError) as exc:
+                        raise HTTPException(409, str(exc)) from exc
+                    completed["baseline"] = copper
                 if stage in completed:
                     raise HTTPException(409, "This stage already completed. Bind another study to rerun it.")
                 config_file = study / "config-snapshot.json"

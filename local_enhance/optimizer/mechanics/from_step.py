@@ -7,12 +7,22 @@ from scipy.integrate import quad
 
 from ..material_laws import MECHANICAL, Law
 from .model import Material
+from .review import estimated
 
 
-def secant(binding, t, zero, v):
+def secant(binding, t, zero, v, frozen_cte="rebase"):
     law = binding.law
-    if binding.mode != "vary":
+    if binding.mode == "constant":
         return binding.at(t, v)
+    if binding.mode == "freeze":
+        if frozen_cte == "keep":
+            return binding.at(t, v)
+        if frozen_cte != "rebase":
+            raise ValueError("Choose how to handle frozen CTE.")
+        t = binding.at_K
+        low, high = law.bounds()
+        if not low <= zero <= high:
+            raise ValueError("Frozen CTE conversion needs data covering the stress-free reference.")
     if law.basis == "instantaneous":
         if t == zero:
             return law.at(t, v)
@@ -42,7 +52,7 @@ def secant(binding, t, zero, v):
     return (strain(t) - strain(zero)) / (t - zero)
 
 
-def compile_material(part, zero):
+def compile_material(part, zero, frozen_cte="rebase"):
     data = {k: b for k, b in part.bindings.items() if k in MECHANICAL}
     missing = {"E", "nu", "cte"} - data.keys()
     if missing:
@@ -94,7 +104,7 @@ def compile_material(part, zero):
             "fraction": v,
             "E_GPa": data["E"].at(t, v),
             "nu": data["nu"].at(t, v),
-            "cte_ppm": secant(data["cte"], t, zero, v),
+            "cte_ppm": secant(data["cte"], t, zero, v, frozen_cte),
         }
         for v in fractions
         for t in sorted(temps)
@@ -113,7 +123,18 @@ def compile_material(part, zero):
                 thermal.append((stress, strain, t))
         thermal.sort(key=lambda p: p[-1])
     sources = " · ".join(f"{k} {b.profile_id}" for k, b in sorted(data.items()))
-    return Material(
+    frozen = data["cte"]
+    note = None
+    if frozen.mode == "freeze":
+        reference = frozen.law.zero_K
+        basis = f"secant Tref {reference:g} K" if reference else "instantaneous"
+        method = "Rebased before freezing" if frozen_cte == "rebase" else "Constant approximation"
+        note = f"{method} · {basis} · T* {frozen.at_K:g} K · T₀ {zero:g} K"
+    card = Material(
+        property_sources={key: f"{b.profile_id} {b.digest} {b.mode} {b.at_K or ''} {b.label} {b.law.source}"
+                          for key,b in data.items()},
+        quality="estimate" if cap is not None else "reference",
+        cte_conversion=note,
         name=data["E"].label[:100],
         composite_max=cap,
         source="STEP · " + sources,
@@ -123,11 +144,14 @@ def compile_material(part, zero):
         plastic=plastic,
         hardening_T=thermal,
     )
+    if estimated(card):
+        card.quality = "estimate"
+    return card
 
 
 def mechanical_properties(card: Material, revision: str, reference_K: float):
     """Read a verified existing mechanical revision as independent STEP laws."""
-    if card.norton or card.orthotropic:
+    if card.norton or card.orthotropic or card.allowables:
         raise ValueError(
             "Load this advanced revision directly in Mechanics to preserve the constitutive model."
         )
@@ -136,7 +160,9 @@ def mechanical_properties(card: Material, revision: str, reference_K: float):
         and card.converted_reference_K != reference_K
     ):
         raise ValueError("Use the saved CTE reference temperature.")
-    source = f"Mechanical revision {revision} · {card.source}"
+    # STEP bindings persist the source of each selected property, even for mixed cards.
+    qualifier = "estimate · " if estimated(card) else ""
+    source = f"Mechanical revision {revision} · {qualifier}{card.source}"
     rows = sorted(card.rows, key=lambda r: (r.K, r.fraction))
     fractions = {r.fraction for r in rows}
     laws = {}
