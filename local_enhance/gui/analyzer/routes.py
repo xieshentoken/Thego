@@ -11,6 +11,7 @@ from tempfile import SpooledTemporaryFile, TemporaryDirectory
 from threading import BoundedSemaphore
 from zipfile import BadZipFile
 
+from anyio import from_thread
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -18,6 +19,7 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from ..cases import require_workbench_origin
+from . import distribution
 from . import bundles, catalog, export, preview
 from . import field_preview, skin, studies, wire
 from .presentation import save_alias
@@ -81,6 +83,7 @@ def router(root, static):
     api = APIRouter()
     service = Service(root)
     uploads = BoundedSemaphore(2)
+    statistics = BoundedSemaphore(2)
     previews = BoundedSemaphore(2)
 
     @api.get("/analyzer")
@@ -191,6 +194,18 @@ def router(root, static):
         require_workbench_origin(request)
         with errors():
             return skin.probe(service, body)
+
+    @api.post("/api/analyzer/distribution")
+    def distribution_summary(request: Request, body: distribution.Query, response: Response):
+        require_workbench_origin(request)
+        response.headers["Cache-Control"] = "no-store"
+
+        def checkpoint():
+            if from_thread.run(request.is_disconnected):
+                raise HTTPException(400, "Statistics cancelled.")
+
+        with errors(), statistics:
+            return distribution.compute(service, body, checkpoint)
 
     @api.post("/api/analyzer/view")
     def view(request: Request, selection: Selection):

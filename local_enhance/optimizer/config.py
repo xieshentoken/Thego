@@ -15,6 +15,7 @@ from typing import Any
 
 import numpy as np
 
+from . import material_gradient
 from .materials import (DEFAULT_DIAMOND_K, DEFAULT_POROSITY_REFERENCE_FRACTION, CompositeMaterial,
                         FixedMaterial, build_composite_model, legacy_composite_limit, tim_effective_conductivity)
 
@@ -389,6 +390,10 @@ class Config:
     def _validate(self) -> None:
         o = self.opt
         self._validate_diamond_fractions()
+        try:
+            material_gradient.validate(o["problem2"].get("xy_gradient"))
+        except ValueError as exc:
+            raise ConfigError(str(exc)) from exc
         if float(o["filter_radius"]) < 0.0:
             raise ConfigError("optimization.filter_radius must be >= 0")
         if float(o["ks_beta"]) <= 0.0:

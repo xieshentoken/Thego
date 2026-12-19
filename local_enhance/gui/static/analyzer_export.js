@@ -36,11 +36,13 @@ const AnalyzerExport=(()=>{
       return info;
     });
     const settings=display();
+    if(state.visible?.some(v=>v.distribution?.root.dataset.status==="loading"))throw Error("Wait for the statistics to finish.");
     if(settings.slice?.preview)throw Error("Apply the slice or dismiss the preview before exporting.");
     return {format:"Thego Results Analyzer",date:new Date().toISOString(),sources,selections,
       mode:state.mode,layout:state.layout,page:state.page,display:settings,warnings:state.issues,
       ...(state.plane?{slice:{plane:state.plane,selected:(state.selected||state.pairs.map(p=>p.region)).map(r=>r.id),
         intersected:state.pairs.map(p=>p.region.id),coordinates:"Undeformed mm",weights:"Section area"}}:{}),
+      distributions:(state.visible||[]).map(v=>v.distributionSummary).filter(Boolean),
       vectorMaxima:(state.views||[]).map(v=>({role:v.role,max:v.range.vector,unit:v.series[0].plot.vectorUnit||v.series[0].plot.unit})),
       colourRanges:(state.views||[]).map(({role,range,series})=>({
         role,low:range.low,high:range.high,unit:series[0].plot.unit,palette:range.palette,stops:range.steps,
@@ -98,14 +100,22 @@ const AnalyzerExport=(()=>{
     if(["normal","slice_normal"].includes(state.field))annotations.push("Colour · normal stress. Tension positive.");
     const lines=["Thego  /  Results Analyzer",...status,...annotations,...meta.warnings].flatMap(v=>v.match(new RegExp(".{1,"+columns+"}","gu"))||[]);
     const offset=lines.length*20+12;
-    const height=Math.ceil(root.height+offset+20);
+    const extra=new Map();
+    for(const view of state.visible){
+      if(!view.distributionSummary)continue;
+      const lines=AnalyzerDistribution.exported(view.distributionSummary);
+      const b=view.block.getBoundingClientRect(),c=view.canvas.getBoundingClientRect();
+      extra.set(b.top,Math.max(extra.get(b.top)||0, c.bottom+62+lines.length*15-b.bottom));
+    }
+    const height=Math.ceil(root.height+offset+20+Array.from(extra.values()).reduce((a,b)=>a+b,0));
     const payload=[];
     const text=(x,y,s,anchor="start",bold=false)=>payload.push('<text x="'+x+'" y="'+y+'" text-anchor="'+anchor+'" font-weight="'+(bold?600:400)+'">'+esc(s)+'</text>');
     lines.forEach((s,i)=>text(16,22+i*20,s,"start",!i));
     for(const [i,view] of state.visible.entries()){
       const {canvas,range,role,series}=view;
       if(!view.frame)throw Error("Wait for the view to finish drawing.");
-      const b=canvas.getBoundingClientRect(),x=b.left-root.left+16,y=b.top-root.top+offset;
+      const b=canvas.getBoundingClientRect(),x=b.left-root.left+16,y=b.top-root.top+offset+
+        Array.from(extra).reduce((sum,[top,h])=>top<view.block.getBoundingClientRect().top?sum+h:sum,0);
       const w=b.width,h=b.height;
       payload.push('<image x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" href="'+canvas.toDataURL("image/png")+'"/>');
       const caption=key(role)+"   "+view.title;
@@ -117,6 +127,13 @@ const AnalyzerExport=(()=>{
       text(x,y+h+30,(range.below?"≤ ":"")+num(range.low));
       text(x+w/2,y+h+(w<=315?46:30),(role==="delta"?"B − A · ":"")+series[0].plot.unit,"middle");
       text(x+w,y+h+30,(range.above?"≥ ":"")+num(range.high),"end");
+      if(view.distributionSummary){
+        const rows=AnalyzerDistribution.exported(view.distributionSummary);
+        rows.forEach((line,j)=>{
+          const size=Math.min(12,w/(.65*line.length));
+          payload.push('<text x="'+x+'" y="'+(y+h+63+j*15)+'" font-size="'+size+'">'+esc(line)+'</text>');
+        });
+      }
     }
     const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="'+height+'" font-size="12" font-family="monospace" fill="'+esc(ink)+'">'+
       '<metadata>'+esc(JSON.stringify(meta))+'</metadata><rect width="100%" height="100%" fill="'+esc(background)+'"/>'+payload.join("")+'</svg>';

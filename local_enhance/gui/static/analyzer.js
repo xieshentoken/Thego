@@ -5,6 +5,7 @@
   const {api,chrome,picker,options,el,title,alert}=AnalyzerSources;
   const {scopes,preferred,fields,label,key}=AnalyzerData;
   const $=id=>document.getElementById(id);
+  const distribution=AnalyzerDistribution.create(api,el,draw);
   const ui=chrome(), camera=new Preview3D.Camera();
   const dismissHelp=AnalyzerHints.bind($,el,options);
   const saved=new URLSearchParams(location.search);
@@ -26,7 +27,9 @@
   const filtered=()=>regions().filter(r=>r.label.toLowerCase().includes($("filter").value.toLowerCase().trim()));
   const canCut=()=>["fluid","solid","body","projection"].includes(state.scope);
   const canCombine=()=>["solid","body","projection","patch"].includes(state.scope);
-  const eligible=r=>state.scope==="patch"&&state.field?AnalyzerData.has(r,state.field):!!r.fields.length;
+  const bodies=()=>["solid","body"].includes(state.scope);
+  const scoped=field=>state.scope==="patch"||(bodies()&&AnalyzerData.material(field));
+  const eligible=r=>scoped(state.field)&&state.field?AnalyzerData.has(r,state.field):!!r.fields.length;
   let probeSequence=0,loadTask, animation, saveTimer, cache, generation=0, rangePending=false, rangeNote="";
   let session;
   // Measure through the final CPU draw, independent of browser automation and
@@ -136,6 +139,7 @@
     loadTask=new AbortController();
     AnalyzerPlot.clearFrames();
     if(!booting)timing={start:performance.now()};
+    distribution.clear();
     probeSequence++;generation++;cache=null;session=null;rangePending=false;rangeNote="";
     slices.forgetDraft();
     $("busy").removeAttribute("data-inline");
@@ -348,6 +352,7 @@
     generation++;
     notices();alert($("message"),"");
     releaseSurface();
+    distribution.update([],{});
     cache.retain([]);
     Object.assign(state,{selected:[],pairs:[],views:[],parts:[],pin:null,focus:null,highlight:null,hiddenAll:true});
     // Empty the pixels and drop sample references, retaining the pane itself.
@@ -396,7 +401,8 @@
   function configure(){
     dismissHelp();
     const patches=state.scope==="patch"?regions():null;
-    const choices=patches?AnalyzerData.patchFields(patches):fields(state.selected,!!state.plane);
+    const choices=patches?AnalyzerData.patchFields(patches):
+      bodies()?AnalyzerData.bodyFields(regions(),state.selected,!!state.plane):fields(state.selected,!!state.plane);
     const hasFlux=choices.some(x=>x.id==="T_flux");
     if(state.field==="T_flux"&&!hasFlux)state.field="T";
     state.field=choices.find(x=>x.id===state.field)?.id||choices[0]?.id||"";
@@ -409,7 +415,7 @@
     $("heat-flux").disabled=!hasFlux;
     $("heat-flux").checked=flux&&$("arrows").checked;
 
-    if(patches&&f)state.selected=AnalyzerData.patchSelection(patches,state.selected,f.id);
+    if(f&&scoped(f.id))state.selected=AnalyzerData.patchSelection(regions(),state.selected,f.id);
     markSelected();
     const sides=state.selected[0]?.sides||[];
     if(sides.length<2)state.side=0;
@@ -627,7 +633,7 @@
     const nodes=new Set(state.visible.map(v=>v.block));
     for(const child of Array.from(holder.children))if(!nodes.has(child))child.remove();
     for(const view of state.views)if(!state.visible.includes(view)){
-      for(const k of ["frame","layers","backdrop","block","canvas","tip","head","ramp","labels"])delete view[k];
+      for(const k of ["frame","layers","backdrop","block","canvas","tip","head","ramp","labels","distribution","distributionSummary"])delete view[k];
     }
     for(const [i,view] of state.visible.entries()){
       const fresh=!view.block;
@@ -803,6 +809,7 @@
       AnalyzerPlot.draw(view,camera,{...cfg,dragging});
       if(dragging)original[index].frame=view.frame;
     }
+    if(!dragging)distribution.update(original,{...cfg,mode:state.mode});
     if(!dragging&&(!timing.full||timing.action))trackFrame();
     if(dragging&&!reason){
       const success=views.length&&views.every(v=>v.frame?.navigationOnly);
@@ -922,7 +929,7 @@
     };
     $("field").onchange=()=>{
       const field=$("field").value;
-      if(state.scope==="patch"){
+      if(scoped(field)||scoped(state.field)){
         state.selected=AnalyzerData.patchSelection(regions(),state.selected,field,state.field);
         fit();
       }

@@ -65,6 +65,12 @@ const AnalyzerData = (() => {
     T:"Absolute temperature in kelvin. Where available, heat flux arrows show the direction and strength of heat flow.",
     rise:"Temperature minus the stress-free reference. Negative values indicate cooling.",
     vd:"Percentage of each element’s volume occupied by diamond.",
+    xy_jump:"Largest change in diamond fraction across an adjacent design face in the same XY layer, in percentage points.",
+    xy_slope:"Largest absolute change divided by the XY distance between volume-weighted voxel centres. Fixed copper is excluded.",
+    xy_boundary:"1 marks a cell touching a different recipe in this design layer. 0 elsewhere.",
+    xy_excess:"Amount above this result’s XY threshold in percentage points. A soft run may exceed the threshold.",
+    E_jump:"Largest Young’s modulus difference across a face in this body, including the fixed copper.",
+    cte_jump:"Largest thermal expansion coefficient difference across a face in this body, including the fixed copper.",
     warp:"Out-of-plane displacement relative to a fitted plane, with rigid tilt removed.",
     normal:"Signed stress across the bond. Positive means tension and negative means compression.",
     shear:"Magnitude of tangential stress on the bond. Inspect load transfer along the interface.",
@@ -116,6 +122,13 @@ const AnalyzerData = (() => {
     const byId=new Map();
     for(const r of group)for(const f of r.fields)if(!byId.has(f.id))byId.set(f.id,f);
     return fields([{fields:[...byId.values()]}]);
+  }
+  const material=id=>["vd","xy_jump","xy_slope","xy_boundary","xy_excess","E_jump","cte_jump"].includes(id);
+  // Keep design quantities reachable even when visible solids include fixed parts.
+  function bodyFields(group,selected,slice){
+    const choices=fields(selected,slice);
+    const existing=new Set(choices.map(f=>f.id));
+    return choices.concat(patchFields(group).filter(f=>material(f.id)&&!existing.has(f.id)));
   }
   function patchSelection(group,selected,field,previous){
     const candidates=group.filter(r=>has(r,field));
@@ -191,6 +204,6 @@ const AnalyzerData = (() => {
     const drop=metrics["port_"+inlet+"_Pa"]-metrics["port_"+outlet+"_Pa"];
     return {inlet,outlet,pressure_drop_Pa:drop,weight:"area"};
   }
-  return {scopeHelp,fieldHelp,sample,ports,pressure,decode,unpack,rows,scopes,label,preferred,has,fields,patchFields,patchSelection,num,vector,key,stats,probe};
+  return {scopeHelp,fieldHelp,sample,ports,pressure,decode,unpack,rows,scopes,label,preferred,has,fields,material,bodyFields,patchFields,patchSelection,num,vector,key,stats,probe};
 })();
 

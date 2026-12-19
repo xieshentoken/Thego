@@ -108,3 +108,22 @@
   #tm[open] { width:calc(100vw - 16px); padding:var(--space-3); gap:var(--space-2); }
   #tm footer { max-height:22dvh; overflow:auto; }
 }
+
+/* Property plots and stack controls live only inside the stress dialog. */
+#tm #tm-curves:empty { display: none; }
+#tm #tm-curves .select { max-width: 100%; min-width: 0; }
+#tm #tm-curves .tm-layer { flex: 1 1 100%; }
+#tm #tm-curves small { overflow-wrap: anywhere; }
+#tm #tm-curves textarea.input { height: 96px; resize: vertical; font-family: var(--font-mono); }
+#tm .tm-figure svg { display: block; width: 100%; background: var(--surface-2); border-radius: var(--radius-md); }
+#tm .tm-figure text { fill: var(--ink-2); font: 11px var(--font-mono); }
+#tm .panel .stack { grid-template-columns: minmax(0, 1fr); }
+#tm .panel :is(small, pre, label, summary) { overflow-wrap: anywhere; }
+#tm .panel :is(.select, .input) { min-width: 0; max-width: 100%; }
+#tm .panel .material-picker label { min-width: 0; }
+#tm .property-scroll { max-width: 100%; }
+#tm .tm-assessment table { min-width: 880px; font-variant-numeric: tabular-nums; }
+#tm .tm-assessment :is(th,td) { white-space: nowrap; padding-inline: var(--space-2); }
+#tm .tm-assessment td:first-child { white-space: normal; min-width: 150px; }
+#tm .tm-assessment .property-scroll { max-height: 340px; overflow: auto; }
+#tm .tm-assessment th { position: sticky; top: 0; background: var(--surface-2); }

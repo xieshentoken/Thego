@@ -290,6 +290,23 @@ function hotspotsHTML() {
   return `<div class="hotspots"><label style="font-size:11px;color:var(--ink-3)">Hotspots — share of the chip power${helpIcon("power.hotspots")}</label>${hs.length ? `<div class="hs-row hs-head"><span>x mm</span><span>y mm</span><span>w mm</span><span>h mm</span><span>fraction</span><span></span></div>` : ""}${rows}<button class="link-btn" data-hs-add>+ Add hotspot</button></div>`;
 }
 
+function gradientControls(p2) {
+  const g = p2.xy_gradient, soft = g?.mode === "soft";
+  return `<div class="field wide"><label for="xy-mode">Material gradient · XY</label>
+    <select class="select" id="xy-mode" data-mode-k="xy-mode">
+      <option value="off">Off</option>
+      <option value="hard" ${g?.mode==="hard" ? "selected" : ""}>Hard limit</option>
+      <option value="soft" ${soft ? "selected" : ""}>Soft penalty</option>
+    </select></div>` + (!g ? "" : `
+    <div class="field"><label for="xy-jump">${soft ? "Flag above" : "Max jump"} (pp)</label>
+      <input class="input num" id="xy-jump" type="number" min="0" max="100" step="any" data-mode-k="jump_pp" value="${esc(String(g.jump_pp))}"></div>
+    <div class="field"><label for="xy-weight">Weight (K)</label>
+      <input class="input num" id="xy-weight" type="number" min="0" max="10000" step="any" data-mode-k="weight_K" value="${esc(String(g.weight_K ?? 1))}"></div>
+    <p class="caption wide">Shared faces in each design layer only. ${soft ?
+       "Penalises every jump. The threshold only flags large changes." :
+       "Weight guides the search. Final recipes must satisfy the limit in percentage points."} Fixed copper is excluded.</p>`);
+}
+
 function renderModeFields() {
   const o = S.cfg.optimization;
   $$("#mode-seg button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === S.mode)));
@@ -312,6 +329,7 @@ function renderModeFields() {
       <div class="field"><label><span class="lt">Continuous iterations</span>${helpIcon("optimization.problem2.continuous_iter")}</label><input class="input num" data-p="optimization.problem2.continuous_iter" data-t="int" value="${o.problem2.continuous_iter}"></div>
       <div class="field"><label><span class="lt">Iterations per β</span>${helpIcon("optimization.problem2.iter_per_beta")}</label><input class="input num" data-p="optimization.problem2.iter_per_beta" data-t="int" value="${o.problem2.iter_per_beta}"></div>`;
   }
+  if (S.mode === "problem2") html += gradientControls(o.problem2);
   $("#mode-fields").innerHTML = html;
   renderLevelStatus();
   updateBudgetHint();
@@ -369,6 +387,15 @@ function localFractionError() {
   if (S.localDraft) {
     const { error } = LocalFraction.parse(S.localDraft);
     if (error) return error;
+  }
+  const grad = S.cfg.optimization?.problem2?.xy_gradient;
+  if (grad && S.mode === "problem2") {
+    if (!S.cfg.manufacturing?.design_voxel_size_mm)
+      return "XY control requires a design voxel size. Set it under Manufacturing.";
+    if (S.cfg.optimization.problem2.levels.includes(1))
+      return "Remove the 100% insert recipe before applying XY gradient control.";
+    if (!(grad.jump_pp > 0 && grad.jump_pp <= 100 && grad.weight_K > 0 && grad.weight_K <= 10000))
+      return "Enter a jump above 0 and up to 100 pp, and a positive weight up to 10,000 K.";
   }
   const p1Error = p1LevelError();
   if (p1Error) return `Problem 1 default levels · ${p1Error}`;
@@ -579,6 +606,20 @@ function onFormInput(e) {
   }
   const k = el.dataset.modeK, o = S.cfg.optimization;
   if (!k) return;
+  if (k === "xy-mode") {
+    if (e.type !== "change") return;
+    o.problem2.xy_gradient = el.value === "off" ? null :
+      {jump_pp:40, weight_K:1, ...o.problem2.xy_gradient, mode:el.value};
+    renderModeFields();
+    return changed();
+  }
+  if (k === "jump_pp" || k === "weight_K") {
+    const valid = el.valueAsNumber > 0 && el.valueAsNumber <= Number(el.max);
+    o.problem2.xy_gradient[k] = valid ? el.valueAsNumber : null;
+    el.setAttribute("aria-invalid", String(!valid));
+    el.classList.toggle("invalid", !valid);
+    return changed();
+  }
   if (k === "kj-kind") { o.problem1.K_j = el.value === "rel" ? { between_bounds: 0.5 } : 360.0; renderModeFields(); return changed(); }
   if (k === "vb") {
     // The input event has already updated the value. Re-rendering on blur can
@@ -2025,6 +2066,12 @@ function renderSummary() {
       ["Diamond", BudgetRange.describe(vf.V_dia_mm3, reference)], ["Design parts volume", reference > 0 ? `${fmt(reference)} mm³` : undefined],
       ["K<sub>j</sub>", isNum(vf.K_j) ? `${fmt(vf.K_j, 3)} K` : undefined], ["Diamond budget", isNum(vf.V_budget_mm3) ? BudgetRange.describe(vf.V_budget_mm3, reference) : undefined],
       ["Constraint", vf.constraint_satisfied ? `<span style="color:var(--good)">✓ satisfied</span>` : `<span style="color:var(--critical)">✕ violated</span>`],
+      ...(vf.xy_gradient ? [
+        ["XY gradient", vf.xy_gradient.mode === "hard" ? "Hard limit" : "Soft penalty"],
+        ["Max jump / threshold", `${fmt(vf.xy_gradient.max_jump_pp,2)} / ${fmt(vf.xy_gradient.limit_pp,2)} pp`],
+        ["Above threshold", `${fmt(vf.xy_gradient.violations,0)} of ${fmt(vf.xy_gradient.pairs,0)} neighbouring pairs`],
+        ["Area above threshold", `${fmt(vf.xy_gradient.over_area_mm2,2)} mm²`]
+      ] : []),
       ["Final recipes", vf.quantized_to ? vf.quantized_to.map(v => esc(LocalFraction.percent(v))).join(" / ") :
         vf.local_fraction?.allow_pure_diamond ? (vf.local_fraction.composite_v_max === 0 ? "Copper or pure diamond" : "Composite range or 100% insert") : "Continuous"], ["Iterations", s.iterations], ["Wall time", isNum(s.wall_time_s) ? fmtTime(s.wall_time_s) : undefined]])}</section>
     <section><h4>Stage 0 bounds</h4>${dl([["k<sub>d,eff</sub>", `${fmt(p.kd_eff, 1)} W/mK`], ["d<sub>crit</sub>", `${fmt(p.d_crit_um, 2)} µm`], ["ratio k̃", fmt(p.k_ratio_vmax, 2)],

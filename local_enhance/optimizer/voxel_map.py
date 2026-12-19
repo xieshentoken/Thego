@@ -30,6 +30,7 @@ import scipy.sparse as sp
 from scipy.sparse.csgraph import connected_components
 from scipy.sparse.linalg import splu
 
+from .material_gradient import xy_edges
 from .backend import Backend, Evaluation
 from .config import Config, ConfigError
 from .materials import CompositeMaterial
@@ -127,6 +128,8 @@ class VoxelBackend(Backend):
         _, label = np.unique(label, return_inverse=True)
         self.cell_voxel = label.ravel()
         self.n_vox = int(self.cell_voxel.max()) + 1
+        if cfg.opt["problem2"].get("xy_gradient") is not None:
+            self.xy_edges = xy_edges(self.cell_voxel, bins[:, 2], ia, ib, area)
         self.M = sp.csr_matrix((np.ones(n), (np.arange(n), self.cell_voxel)), shape=(n, self.n_vox))
         self.V_design = self.M.T @ Vc
         self.voxel_centre = (self.M.T @ (Vc[:, None] * centres)) / self.V_design[:, None]
@@ -220,6 +223,17 @@ class VoxelBackend(Backend):
 
     def design_adjacency(self):
         return self.vox_a, self.vox_b, self.vox_area
+
+    def pullback(self, x, proj, derivative):
+        """Differentiate a physical-space term through the same projection and filter."""
+        use_filter, proj = design_processing(self.cfg, x, True, proj)
+        lu = self._lu if use_filter else None
+        if proj is not None and proj.active:
+            xf = lu.solve(self.V_design*x) if lu is not None else x
+            if lu is not None:
+                xf = filtered_fraction(x, xf, self.design_adjacency)
+            derivative = derivative * proj(xf)[1]
+        return self.V_design * lu.solve(derivative, trans="T") if lu is not None else derivative
 
     # ------------------------------------------------------------------ evaluate
     def evaluate(self, x, proj=None, *, need_grad: bool = True, apply_filter: bool = True) -> Evaluation:

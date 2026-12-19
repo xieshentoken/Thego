@@ -123,14 +123,30 @@ def grades(mesh, settings):
         fractions, inverse = np.unique(mesh.fraction[idx], return_inverse=True)
         require(len(fractions) <= 1000, "Choose a discrete design with at most 1000 material grades per solid.")
         temps, tables = material.curves(fractions, np.r_[ref, mesh.temperature[np.unique(mesh.cells[idx])]])
+        if material.hardening_T:
+            # CalculiX evaluates hardening on the elastic temperature grid.
+            # Retain every hardening knot in the common domain, even for constant E.
+            low, high = material.hardening_T[0][2], material.hardening_T[-1][2]
+            if len(temps) > 1:
+                low, high = max(low, temps[0]), min(high, temps[-1])
+            merged = sorted({low, high, *[t for t in temps if low <= t <= high],
+                             *[t for _,_,t in material.hardening_T if low <= t <= high]})
+            tables = np.array([[np.interp(merged, temps, col) for col in table.T]
+                               for table in tables]).transpose(0,2,1)
+            temps = merged
         yield tag, material, idx, inverse, temps, tables
 
 
 def preflight(design, settings):
     """Check the exact restraints, contact and property ranges without writing files."""
     mesh, _, _ = prepare(design, settings)
-    for _ in grades(mesh, settings):
-        pass
+    missing = []
+    for tag, material, idx, *_ in grades(mesh, settings):
+        nodes = mesh.temperature[mesh.cells[idx]]
+        if not material.allowables or any(not limit.covers(nodes.min(),nodes.max())
+                                          for limit in material.allowables.values()):
+            missing.append(tag)
+    return missing
 
 
 def write(path, design, settings):
@@ -148,10 +164,10 @@ def write(path, design, settings):
             lines.append("*ELSET,ELSET=E" + name)
             lines.extend(",".join(map(str, ids[k : k + 12])) for k in range(0, len(ids), 12))
             lines.append("*MATERIAL,NAME="+name)
-            a=material.orthotropic
-            if a:
+            axes = material.orthotropic_T or [material.orthotropic] * len(temps)
+            if material.orthotropic:
                 lines.append("*ELASTIC,TYPE=ENGINEERING CONSTANTS")
-                for t,(E,nu,_) in zip(temps,table):
+                for t,(E,nu,_),a in zip(temps,table,axes,strict=True):
                     values=(E,a.E2_GPa*1000,a.E3_GPa*1000,nu,a.nu13,a.nu23,a.G12_GPa*1000,a.G13_GPa*1000)
                     lines.append(",".join(f"{v:.11e}" for v in values))
                     lines.append(f"{a.G23_GPa*1000:.11e},{t:.11e}")
@@ -160,10 +176,10 @@ def write(path, design, settings):
                 lines.extend(f"{E:.11e},{nu:.11e},{t:.11e}" for t, (E, nu, _) in zip(temps, table))
             if material.norton:
                 lines.extend(["*CREEP,LAW=NORTON",f"{material.norton.A:.11e},{material.norton.n:.11e},0."])
-            if a and a.cte2_ppm is not None:
+            if material.orthotropic and axes[0].cte2_ppm is not None:
                 lines.append(f"*EXPANSION,TYPE=ORTHO,ZERO={ref:.11e}")
                 lines.extend(f"{cte:.11e},{a.cte2_ppm*1e-6:.11e},{a.cte3_ppm*1e-6:.11e},{t:.11e}"
-                             for t, (_, _, cte) in zip(temps, table))
+                             for t, (_, _, cte),a in zip(temps,table,axes,strict=True))
             else:
                 lines.append(f"*EXPANSION,ZERO={ref:.11e}")
                 lines.extend(f"{cte:.11e},{t:.11e}" for t, (_, _, cte) in zip(temps, table))
@@ -173,12 +189,18 @@ def write(path, design, settings):
             if material.plastic:
                 lines.append("*PLASTIC")
                 lines.extend(f"{stress:.11e},{strain:.11e}" for stress, strain in material.plastic)
-            lines.append(f"*SOLID SECTION,ELSET=E{name},MATERIAL={name}")
+            section = f"*SOLID SECTION,ELSET=E{name},MATERIAL={name}"
+            if material.orientation:
+                dirs = material.orientation.matrix()[:2].ravel()
+                lines.extend([f"*ORIENTATION,NAME=O{name}", ",".join(f"{d:.11e}" for d in dirs)])
+                section += f",ORIENTATION=O{name}"
+            lines.append(section)
     lines.extend(interfaces)
     lines.extend(["*INITIAL CONDITIONS,TYPE=TEMPERATURE", f"ALL_NODES,{ref:.11e}"])
     nonlinear = bool(interfaces) or any(m.plastic or m.hardening_T for m in settings.materials.values())
     creep=any(m.norton for m in settings.materials.values())
     static = "*STATIC,SOLVER=ITERATIVE CHOLESKY" if settings.linear_solver == "iterative_cholesky" else "*STATIC"
+    global_axes = ",GLOBAL=YES" if any(m.orientation for m in settings.materials.values()) else ""
     for factor in settings.steps:
         lines.extend(["*STEP,INC=200", "*VISCO,CETOL=1.E-6" if creep else static])
         if creep:
@@ -198,7 +220,7 @@ def write(path, design, settings):
                 "U,NT",
                 "*EL FILE,FREQUENCY=999999",
                 "S,E",
-                "*EL PRINT,ELSET=ALL_ELEMENTS,FREQUENCY=999999",
+                "*EL PRINT,ELSET=ALL_ELEMENTS,FREQUENCY=999999" + global_axes,
                 "S,E",
                 "*END STEP",
             ]

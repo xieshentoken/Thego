@@ -74,12 +74,12 @@ def compile_material(part, zero, frozen_cte="rebase"):
         for law in curves:
             temps.update(p[0] for p in law.points or law.grid if low <= p[0] <= high)
         if any(
-            l.coefficients
-            or l.expression
-            or l.basis == "instantaneous"
-            or l.zero_K
-            and l.zero_K != zero
-            for l in curves
+            law.coefficients
+            or law.expression
+            or law.basis == "instantaneous"
+            or law.zero_K
+            and law.zero_K != zero
+            for law in curves
         ):
             temps.update(np.linspace(low, high, 33))
     fractions = sorted({p[1] for b in data.values() for p in b.law.grid})
@@ -151,7 +151,7 @@ def compile_material(part, zero, frozen_cte="rebase"):
 
 def mechanical_properties(card: Material, revision: str, reference_K: float):
     """Read a verified existing mechanical revision as independent STEP laws."""
-    if card.norton or card.orthotropic or card.allowables:
+    if card.norton or card.orthotropic or card.allowables or card.evidence:
         raise ValueError(
             "Load this advanced revision directly in Mechanics to preserve the constitutive model."
         )

@@ -443,3 +443,28 @@ def test_structural_reuse_requires_identical_mesh_and_valid_archive(archive):
     (src["folder"] / "fields.npz").write_bytes(b"bad")
     with pytest.raises(ValueError, match="Changed"):
         ccx_source.read(src, [first, second, third])
+
+
+def test_full_and_slice_api(archive, tmp_path, monkeypatch):
+    write, arrays, _ = archive
+    arrays["S"][1, 0] = -6.75
+    key = "a" * 64
+    src = dict(write(), id=key, solver=catalog.CCX, status="Accepted")
+    monkeypatch.setattr(catalog, "sources", lambda root: {key: src})
+    with client(tmp_path) as c:
+        url = BASE + "distribution"
+        rev = c.get(BASE + "source/" + key).json()["revision"]
+        q = dict(a=key, field="vm", region="body:Lower")
+        body = dict(selection=q, regions=["body:Lower", "body:Upper"], revision=dict(a=rev, b=None))
+        row = c.post(url, json=body).json()["a"]
+        # The two tetrahedra have volumes 1 and 2 mm³.
+        assert row["total"] == pytest.approx(3)
+        assert row["axes"]["X"]["mean"] == pytest.approx(-2.25)
+        assert row["axes"]["X"]["radius"] == pytest.approx(13.5 * np.sqrt(2))
+        assert c.post(url, json=dict(body, revision={})).status_code == 422
+        assert c.post(url, json=body, headers={"origin": "https://example.org"}).status_code == 403
+        q.update(plane=[0, 0, 1, -0.5], overlay="displacement")
+        body.update(regions=["body:Lower"])
+        cut = c.post(url, json=body).json()["a"]
+        assert cut["weight"] == "mm²" and cut["axisUnit"] == "µm"
+        assert c.post(url, json=dict(body, basis=[[1, 0, 0], [0, 0, 1]])).status_code == 422

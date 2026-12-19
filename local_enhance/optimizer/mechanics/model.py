@@ -22,12 +22,12 @@ class Row(Input):
     fraction: float = Field(ge=0, le=1)
     K: Positive
     E_GPa: Positive
-    nu: float = Field(gt=-1, lt=0.5)
+    nu: float
     cte_ppm: float
 
 
 class Orthotropic(Input):
-    """Global STEP axes, E1 and nu12 are the row's E and nu."""
+    """Material axes default to global STEP axes. Rows provide E1 and nu12."""
     E2_GPa: Positive
     E3_GPa: Positive
     nu13: float
@@ -44,12 +44,52 @@ class Orthotropic(Input):
         return self
 
 
+class DirectionalRow(Orthotropic):
+    K: Positive
+
+
+Vector = tuple[float, float, float]
+
+
+class Orientation(Input):
+    axis1: Vector
+    axis2: Vector
+
+    def matrix(self):
+        a, b = np.array([self.axis1, self.axis2])
+        norms = np.linalg.norm([a, b], axis=1)
+        require(np.isfinite(norms).all() and min(norms) > 1e-12, "Directions must be nonzero.")
+        x, y = a/norms[0], b/norms[1]
+        require(abs(x @ y) < 1e-7, "Local axes must be perpendicular.")
+        z = np.cross(x, y)
+        return np.array([x, np.cross(z, x), z])
+
+    @model_validator(mode="after")
+    def validate_axes(self):
+        self.matrix()
+        return self
+
+
 class Norton(Input):
     A: Positive
     n: float = Field(ge=1,le=20)
 
 
+class Evidence(Input):
+    grade: Literal["A", "B", "C", "D"]
+    source: str = Field(min_length=1, max_length=1400)
+    condition: str = Field(min_length=1, max_length=300)
+    valid_K: tuple[Positive, Positive]
+
+    @model_validator(mode="after")
+    def check(self):
+        require(self.condition.strip() and self.source.strip() and self.valid_K[0] <= self.valid_K[1],
+                "Specify condition, source and ordered temperature bounds.")
+        return self
+
+
 class StrengthLimit(Input):
+    valid_K: tuple[Positive, Positive] | None = Field(None, exclude_if=lambda v: v is None)
     source: str = Field(min_length=1, max_length=300)
     points: list[tuple[Positive, Positive]] = Field(min_length=1, max_length=500)
 
@@ -57,25 +97,42 @@ class StrengthLimit(Input):
     def ordered(self):
         require(self.source.strip() and all(a[0] < b[0] for a,b in zip(self.points, self.points[1:])),
                 "Provide a source and increasing strength temperatures (K, MPa).")
+        if self.valid_K is not None:
+            require(len(self.points) == 1 and self.valid_K[0] <= self.points[0][0] <= self.valid_K[1],
+                    "Only a constant limit can specify an interval containing its measurement.")
         return self
 
+    @property
+    def bounds(self):
+        return self.valid_K or (self.points[0][0], self.points[-1][0])
+
     def covers(self, low, high):
-        return len(self.points) == 1 or (self.points[0][0] <= low and high <= self.points[-1][0])
+        a, b = self.bounds
+        return a - 1e-9 <= low <= high <= b + 1e-9
+
+
+StrengthKind = Literal["yield", "tension", "compression",
+                       "tension1", "tension2", "tension3", "compression1", "compression2",
+                       "compression3", "shear12", "shear13", "shear23"]
 
 
 class Material(Input):
-    allowables: dict[Literal["yield", "tension", "compression"], StrengthLimit] = Field(
+    evidence: dict[str, Evidence] = Field(default_factory=dict, max_length=40, exclude_if=lambda v: not v)
+
+    allowables: dict[StrengthKind, StrengthLimit] = Field(
         default_factory=dict, exclude_if=lambda v: not v)
     quality: Literal["estimate", "reference"] | None = Field(None, exclude_if=lambda v: v is None)
     revision: str | None = Field(None, pattern="^[a-f0-9]{64}$", exclude_if=lambda v: v is None)
     property_sources: dict[str, Annotated[str, Field(max_length=1400)]] = Field(
-        default_factory=dict, max_length=16, exclude_if=lambda v: not v)
+        default_factory=dict, max_length=32, exclude_if=lambda v: not v)
 
     name: str = Field(min_length=1, max_length=100)
     source: str = Field(min_length=1, max_length=300)
     strength_MPa: Positive | None = None
     rows: list[Row] = Field(min_length=1, max_length=500)
     orthotropic: Orthotropic | None = Field(default=None,exclude_if=lambda v:v is None)
+    orthotropic_T: list[DirectionalRow] = Field(default_factory=list, max_length=500, exclude_if=lambda v: not v)
+    orientation: Orientation | None = Field(None, exclude_if=lambda v: v is None)
     norton: Norton | None = Field(default=None,exclude_if=lambda v:v is None)
     composite_max: float | None = Field(None, gt=0, lt=1, exclude_if=lambda v: v is None)
     cte_conversion: str | None = Field(default=None, max_length=240, exclude_if=lambda v: v is None)
@@ -92,6 +149,27 @@ class Material(Input):
             == len({(r.K, r.fraction) for r in self.rows}),
             "Complete the fraction × temperature table.",
         )
+        if not self.orthotropic:
+            require(all(-1 < row.nu < .5 for row in self.rows), "Isotropic Poisson ratio must be between -1 and 0.5.")
+        if self.evidence:
+            keys = {"E_GPa", "nu", "cte_ppm", *self.allowables}
+            if self.orthotropic:
+                keys.update(self.orthotropic.model_dump())
+            if self.hardening_T or self.plastic:
+                keys.add("hardening")
+            require(keys <= self.evidence.keys(),
+                    "Supply evidence for E_GPa, nu, cte_ppm and each strength criterion.")
+            require(self.evidence.keys() <= keys, "Remove evidence for properties no longer in the card.")
+            for key, item in self.evidence.items():
+                low, high = item.valid_K
+                require(key.strip() and len(key) <= 64, "Invalid evidence key.")
+                if key == "hardening" and self.hardening_T:
+                    require(all(low <= t <= high for _,_,t in self.hardening_T), "Hardening outside evidence range.")
+                elif key in self.allowables:
+                    a, b = self.allowables[key].bounds
+                    require(low <= a <= b <= high, "Strength outside evidence range.")
+                else:
+                    require(all(low <= row.K <= high for row in self.rows), "Table outside evidence range.")
         if self.composite_max is not None:
             fractions = {r.fraction for r in self.rows}
             require({0., self.composite_max, 1.} <= fractions
@@ -100,9 +178,21 @@ class Material(Input):
         if self.orthotropic or self.norton:
             require(not (self.orthotropic and self.norton) and not self.plastic and not self.hardening_T,
                     "Choose one advanced model without plastic hardening.")
+        require(self.orthotropic or not any(k[-1].isdigit() for k in self.allowables),
+                "Axis-specific criteria require an orthotropic material.")
+        require(self.orthotropic or not (self.orientation or self.orthotropic_T),
+                "Orientation and directional rows require an orthotropic model.")
         if self.orthotropic:
-            a=self.orthotropic
+            by_temp = {v.K:v for v in self.orthotropic_T}
+            if by_temp:
+                require([v.K for v in self.orthotropic_T] == sorted({r.K for r in self.rows})
+                        and len(self.rows) == len(by_temp), "Match each directional temperature to one elastic row.")
+                require(self.orthotropic.model_dump() == self.orthotropic_T[0].model_dump(exclude={"K"}),
+                        "The base direction properties must match the first temperature.")
+                require(len({v.cte2_ppm is None for v in by_temp.values()}) == 1,
+                        "Supply directional expansion at every temperature or none.")
             for r in self.rows:
+                a = by_temp.get(r.K, self.orthotropic)
                 e=r.E_GPa
                 compliance=np.array([[1/e,-r.nu/e,-a.nu13/e],
                                      [-r.nu/e,1/a.E2_GPa,-a.nu23/a.E2_GPa],
@@ -111,6 +201,8 @@ class Material(Input):
         if self.hardening_T:
             require(not self.plastic, "Use a single hardening model.")
             groups={}
+            times = [p[2] for p in self.hardening_T]
+            require(times == sorted(times), "Group hardening by increasing temperature.")
             for stress,strain,t in self.hardening_T:
                 groups.setdefault(t,[]).append((stress,strain))
             require(len(groups)>=2 and list(groups)==sorted(groups),"Use ordered hardening temperatures.")
@@ -128,6 +220,10 @@ class Material(Input):
     def curves(self, fractions, temperatures):
         rows = sorted(self.rows, key=lambda r: (r.K, r.fraction))
         temp, x = sorted({r.K for r in rows}), sorted({r.fraction for r in rows})
+        for key, item in self.evidence.items():
+            if key not in self.allowables:
+                require(item.valid_K[0] <= min(temperatures) and max(temperatures) <= item.valid_K[1],
+                        f"{self.name}: {key} outside evidence range.")
         if self.hardening_T:
             require(min(temperatures)>=self.hardening_T[0][2] and max(temperatures)<=self.hardening_T[-1][2],
                     "Plastic data do not cover the loaded temperatures.")

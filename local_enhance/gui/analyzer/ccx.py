@@ -13,7 +13,7 @@ import numpy as np
 from optimizer.cht.shared_mesh import require
 from optimizer.mechanics import analyzer, results
 
-from . import heat_flux, ccx_source
+from . import heat_flux, ccx_source, transitions
 from .disk_cache import fingerprint
 from .ccx_source import read, thermal_source, transfer_paths
 from .section import unit_normal
@@ -26,6 +26,7 @@ SLICE_STRESS = ("slice_normal", "slice_shear", "slice_traction")
 STRESS = ("vm", "principal", "minimum", *("S" + a for a in COMPONENTS))
 STRAIN = ("strain", *("E" + a for a in COMPONENTS), "gamma_xy", "gamma_yz", "gamma_xz")
 LABELS = {
+    **transitions.LABELS,
     heat_flux.FIELD: ("Temperature + heat flux", "K"),
     "vm": ("von Mises", "MPa"),
     "principal": ("Max principal stress", "MPa"),
@@ -79,8 +80,10 @@ def _regions(src, record=None):
     if "vd" in a:
         base.append("vd")
     fields = [_info(k) for k in base]
+    transition = transitions.mechanics_spec(record, src)
     for tag, label in src.names.items():
-        body = dict(id="body:" + label, kind="body", label=label, fields=fields)
+        extra = [_info(k) for k in transitions.mechanical_keys(transition, tag, src.settings)]
+        body = dict(id="body:" + label, kind="body", label=label, fields=fields+extra)
         if "S" in a:
             body["sliceFields"] = [_info(k) for k in SLICE_STRESS]
         yield body, tag, None
@@ -369,7 +372,7 @@ def _body_geometry(ds, tag, certificates=None):
     return nodes, cids, triangles, cells, samples, points, _take(ds.volume, cids), topology, xyz, cids + 1
 
 
-def load(src, region, field, side=0, *, with_tensor=False, thermal=None, dataset=None, reuse=None, scalars=None, certificates=None):
+def load(src, region, field, side=0, *, with_tensor=False, thermal=None, dataset=None, reuse=None, scalars=None, certificates=None, material_cache=None):
     ds = thermal.ds if thermal is not None else dataset
     if ds is None:
         ds = read(src)
@@ -406,6 +409,14 @@ def load(src, region, field, side=0, *, with_tensor=False, thermal=None, dataset
         displacement=u,
         topology=topology,
     )
+    if field in transitions.LABELS:
+        def evaluate():
+            return transitions.mechanical_fields(src, ds, tag, body)
+        maps = material_cache(evaluate) if material_cache else evaluate()
+        note = ("Largest change across shared faces, including fixed material in this body."
+                if field in ("E_jump","cte_jump") else transitions.NOTE)
+        return Field(xyz, maps[field], unit, "cell", ids=ids, weights=weights, samples=samples,
+                     note=note, **geometry)
     if field in STRESS or field in STRAIN or field == "vd":
         values = cell_value(ds, field, cids, scalars)
         if patch is None:

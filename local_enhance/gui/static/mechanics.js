@@ -1,6 +1,7 @@
 "use strict";
 window.ThegoMechanics = (() => {
   // During an in-place update an older process may serve these static files.
+  const curves = document.currentScript?.dataset.curves === "1";
   const version = document.currentScript?.dataset.review;
   let extended = false, iterative = false;
   async function loadCards() {
@@ -459,6 +460,10 @@ window.ThegoMechanics = (() => {
         return false;
       });
     });
+    if (curves && m.orthotropic_T) {
+      for (const k of MechanicalCurves.directional)
+        if (new Set(m.orthotropic_T.map(r=>r[k])).size>1) modesAtT.push(k);
+    }
     const showPlastic = m.plastic.length || m.hardening_T?.length;
     panel.innerHTML =
       (data ? '<div class="tm-part">' + select("Part", "solid", solids(), solid)
@@ -467,26 +472,27 @@ window.ThegoMechanics = (() => {
         (cfg.settings.basis==="engineering"?button("validate","Engineering review"):"")+'</div>' : "") +
       (m.quality==="estimate" ? '<p class="caution">Estimate · for sensitivity studies only.</p>' : "") +
       MechanicalMaterials.source({inStudy: !!data, cards, select, button, selected: selectedCard, mode}) +
+      (curves ? '<div class="stack" id="tm-curves"></div>' : "") +
       '<h3 class="tm-property-heading">Mechanical properties</h3>' +
-      select("Constitutive model","constitutive",{standard:"Isotropic · optional plasticity",orthotropic:"Orthotropic · global XYZ",norton:"Norton · 1 s hold"},advanced) +
-      (advanced==="orthotropic"?"<p>Rows specify E1 and ν12. Enter the remaining global-axis properties below. Optional α2 and α3 (ppm/K) use the fixed global axes. Leave both blank for isotropic CTE.</p>":
+      select("Constitutive model","constitutive",{standard:"Isotropic · optional plasticity",orthotropic:"Orthotropic · material axes",norton:"Norton · 1 s hold"},advanced) +
+      (advanced==="orthotropic"?"<p>Rows specify E1 and ν12. Enter the remaining properties below. α2 and α3 (ppm/K) follow the material axes. Leave both blank for isotropic CTE.</p>":
        advanced==="norton"?"<p>A in MPa⁻ⁿ s⁻¹, n ≥ 1. One 1 s hold, no contact or plasticity. Local saved design only.</p>":"")+
       (extras.length ? '<div class="pair">' + extras.map(k=>input(k,m[advanced],k)).join("") + "</div>" : "") +
       (m.cte_conversion ? '<p class="caption">'+esc(m.cte_conversion)+'</p>' : "") +
       (extended && data && modesAtT.length && new Set(m.rows.map(r=>r.K)).size>1 ?
         '<div class="bar tm-freeze"><small>Vary with T</small>'+
-        modesAtT.map(k=>'<label><input type="checkbox" checked id="tm-vary-'+k+'">'+cols[k]+'</label>').join("")+
+        modesAtT.map(k=>'<label><input type="checkbox" checked id="tm-vary-'+k+'">'+(cols[k]||k)+'</label>').join("")+
         input("Freeze others at K",{at:cfg.settings.reference_K},"at")+button("freeze","Apply modes")+'</div>' : "") +
       MechanicalMaterials.table(m.rows, esc) +
       '<div class="bar">' + button("add", "Add property row") +
-      '<span tabindex="0" title="One row per fraction and temperature. A single temperature applies to all loads." aria-label="A single temperature applies to all loads.">ⓘ</span></div>' +
+      '<span tabindex="0" title="One row per fraction and temperature. A single elastic row is constant within its evidence range." aria-label="A single elastic row is constant within its evidence range.">ⓘ</span></div>' +
       '<details class="tm-section" id="tm-advanced"' + (showPlastic || m.strength_MPa != null ? " open" : "") +
       '><summary>Advanced properties</summary><div class="stack">' +
-      input("von Mises limit (MPa, optional)", m, "strength_MPa") +
+      input("Legacy von Mises reference (MPa, diagnostic only)", m, "strength_MPa") +
       '<div id="tm-limits" class="stack"></div>' +
       (advanced==="norton" && !showPlastic ? "" :
       "<strong>Plastic hardening</strong>" +
-      (m.hardening_T?.length ? "<p>" + m.hardening_T.length + " temperature-dependent hardening points · edit in the material library</p>" : "") +
+      (m.hardening_T?.length ? "<p>" + m.hardening_T.length + " temperature-dependent hardening points</p>" : "") +
       m.plastic
         .map(
           (r, i) =>
@@ -502,7 +508,21 @@ window.ThegoMechanics = (() => {
       '<div class="bar">' + button("save-card", "Save as revision") +
         (data && extended ? button("new-card","New custom material") : "") + "</div>";
 
-    if (extended) MechanicalReview.limits(el("limits"),m);
+    if (extended) MechanicalReview.limits(el("limits"),m,curves);
+    if (curves) {
+      const rev=revision;
+      MechanicalCurves.mount(el("curves"),{card:m, cards, library:!data, guard,
+        async refresh(count) {
+          const list=await api(root+"/cards");
+          if (rev!==revision || cfg.settings.materials[solid]!==m) return;
+          cards=list;materials();message(count+" new revisions · "+Object.keys(cards).length+" available.");
+        },
+        replace(next) {
+          cfg.settings.materials[solid]=next; selectedCard="";materials();
+          message("Review the equivalent stack, then save a new revision.");
+        }
+      });
+    }
     if (extended && data) {
       el("new-card").onclick = () => {
         if (!window.confirm("Clear this solid’s material in the draft and enter new sourced values?")) return;
@@ -635,7 +655,7 @@ window.ThegoMechanics = (() => {
       };
     el("constitutive").onchange=e=>{
       const next=e.target.value;
-      delete m.orthotropic;delete m.norton;
+      delete m.orthotropic;delete m.orthotropic_T;delete m.orientation;delete m.norton;
       if(next!=="standard")m[next]={};
       materials();
     };
@@ -898,9 +918,11 @@ window.ThegoMechanics = (() => {
             )
           : "") +
         (r.engine?.qualification ? '<p class="caution">'+esc(r.engine.qualification)+'</p>' : "") +
-        (Object.keys(m.strength_checks||{}).length ? '<details><summary>Strength ratios · final load</summary><pre>'+
-          esc(JSON.stringify(m.strength_checks,null,2))+'</pre></details>' :
-          '<p class="caution">No material-specific strength checks. Stress alone does not establish a safety margin.</p>') +
+        (curves ? MechanicalCurves.assessment(m,cfg.settings,"Strength · prediction",table)+
+           (v ? MechanicalCurves.assessment(v.metrics,cfg.settings,"Strength · recheck",table) : "") :
+           '<p class="caution">Stress alone does not establish a safety margin.</p>') +
+        (Object.keys(m.strength_checks||{}).length ? '<details><summary>Strength details · final load</summary><pre>'+
+          esc(JSON.stringify(m.strength_checks,null,2))+'</pre></details>' : "") +
         `<details><summary>Inputs, checks and search history</summary><pre>${esc(JSON.stringify({ settings: cfg.settings, study: cfg.search, search: r.search, ratios: m.strength_ratios }, null, 2))}</pre></details>`;
     };
     const compare = () => {

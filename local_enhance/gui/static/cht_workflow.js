@@ -99,7 +99,9 @@ const ChtWorkflow = (() => {
         const p1 = Object.hasOwn(local, "quantize_levels") ? local.quantize_levels : state?.quantize_levels;
         const final = p1?.length ? ` · P1 levels ${p1.map(LocalFraction.percent).join(", ")}` : "";
         const recipes = levels?.length ? ` · P2 levels ${levels.map(LocalFraction.percent).join(", ")}` : "";
-        fraction.textContent = `Local diamond fraction · ${LocalFraction.describe(local)} · ${scope} · ${source}${endpoint}${final}${recipes}`;
+        const g = local.problem2?.xy_gradient ?? local.xy_gradient;
+        const xy = !g ? "" : g.mode === "hard" ? ` · XY ≤ ${g.jump_pp} pp` : ` · XY penalty ${g.weight_K} K`;
+        fraction.textContent = `Local diamond fraction · ${LocalFraction.describe(local)} · ${scope} · ${source}${endpoint}${final}${recipes}${xy}`;
       }
       renderBudgetRange();
     }

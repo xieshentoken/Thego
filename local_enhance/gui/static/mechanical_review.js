@@ -147,10 +147,16 @@ const MechanicalReview = (() => {
     }
     recount();
   }
-  function limits(host, material) {
+  function limits(host, material, curves) {
     const {el,button} = MaterialMatrix;
     const labels={yield:"Yield · von Mises",tension:"Tension · max principal",compression:"Compression · min principal"};
-    host.append(el("small","Optional strength limits · K, MPa per line. One point is constant. Supply positive magnitudes."));
+    if (curves && material.orthotropic) {
+      for (const k of ["1","2","3"]) for(const kind of ["tension","compression"])
+        labels[kind+k]="Axis "+k+" · "+kind;
+      for (const k of ["12","13","23"]) labels["shear"+k]="Shear "+k;
+    }
+    host.append(el("small",curves ? "Positive magnitudes · K, MPa per line. A single point requires explicit bounds to cover other temperatures." :
+      "Optional strength limits · K, MPa per line. One point is constant. Supply positive magnitudes."));
     for (const [key,label] of Object.entries(labels)) {
       const box=el("details"), content=el("div","","stack");
       box.append(el("summary",label+(material.allowables?.[key]?" · supplied":"")),content);
@@ -162,15 +168,25 @@ const MechanicalReview = (() => {
       const limit=material.allowables?.[key];
       source.value=limit?.source||"";
       points.value=(limit?.points||[]).map(row=>row.join(", ")).join("\n");
+      const interval=curves ? field("Single point only · optional minimum K, maximum K","input") : null;
+      if (interval) {
+        interval.value=limit?.valid_K?.join(", ")||"";
+        interval.oninput=update;
+      }
       function update(){
         material.allowables ||= {};
-        if (!source.value.trim() && !points.value.trim()) delete material.allowables[key];
+        if (!source.value.trim() && !points.value.trim()) {
+          delete material.allowables[key];
+          if (material.evidence) delete material.evidence[key];
+        }
         else material.allowables[key]={source:source.value.trim(),points:points.value.trim().split(/\n/).map(
           line=>line.trim().split(/[,\s]+/).map(Number))};
+        if (material.allowables[key] && interval?.value.trim())
+          material.allowables[key].valid_K=interval.value.trim().split(/[,\s]+/).map(Number);
         box.firstChild.textContent=label+(material.allowables[key]?" · supplied":"");
       }
       source.oninput=points.oninput=update;
-      button(content,"Clear limit",()=>{source.value=points.value="";update();});
+      button(content,"Clear limit",()=>{source.value=points.value="";if(interval)interval.value="";update();});
       host.append(box);
     }
   }

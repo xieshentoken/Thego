@@ -26,7 +26,8 @@ const LocalFraction = (() => {
       v_max: optimization.v_max ?? 0.8,
       v_min_mode: optimization.v_min_mode ?? "filled",
       ...(explicit(optimization) ? { composite_v_max: cap(optimization), allow_pure_diamond: pure(optimization) } : {}),
-      problem2: { levels: [...optimization.problem2.levels] },
+      problem2: { levels: [...optimization.problem2.levels],
+        ...(Object.hasOwn(optimization.problem2, "xy_gradient") ? {xy_gradient:optimization.problem2.xy_gradient} : {}) },
     };
   }
 

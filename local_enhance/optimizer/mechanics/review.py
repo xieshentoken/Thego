@@ -20,7 +20,7 @@ def examine(parts, materials, reference, design=None, mesh=None):
             continue
         try:
             card = Material.model_validate(raw)
-            row["strength"] = bool(card.strength_MPa or card.allowables)
+            row["strength"] = bool(card.allowables)
             row["criteria"] = list(card.allowables)
             row["estimated"] = estimated(card)
             row["varying"] = varying_fields(card)
@@ -35,7 +35,8 @@ def examine(parts, materials, reference, design=None, mesh=None):
                 temperatures = snap.temperature[np.unique(snap.cells[idx])]
                 fractions = np.unique(snap.fraction[idx])
                 row["load"] = [float(temperatures.min()), float(temperatures.max())]
-                row["uncovered"] = [k for k,l in card.allowables.items() if not l.covers(*row["load"])]
+                row["uncovered"] = [k for k,limit in card.allowables.items() if not limit.covers(*row["load"])]
+                row["strength"] = row["strength"] and not row["uncovered"]
                 row["fractions"] = [float(fractions.min()), float(fractions.max())]
                 card.curves(fractions, [reference, *row["load"]])
         except ValidationError as exc:
@@ -47,7 +48,9 @@ def examine(parts, materials, reference, design=None, mesh=None):
 
 
 def varying_fields(card):
-    return [field for field in ("E_GPa", "nu", "cte_ppm")
+    extra = [k for k in card.orthotropic.model_dump()
+             if len({getattr(r,k) for r in card.orthotropic_T}) > 1] if card.orthotropic else []
+    return extra + [field for field in ("E_GPa", "nu", "cte_ppm")
             if any(len({getattr(r, field) for r in card.rows if r.fraction == v}) > 1
                    for v in {r.fraction for r in card.rows})]
 
@@ -56,6 +59,8 @@ def estimated(card):
     """Also flag legacy cards that predate structured evidence labels."""
     import re
     provenance = " ".join((card.name, card.source, *card.property_sources.values()))
+    if any(item.grade in ("C", "D") for item in card.evidence.values()):
+        return True
     return card.quality == "estimate" or bool(re.search(
         r"\b(demo|illustrative|proxy|estimated?|extrapolat\w*|assumed|placeholder)\b|示例|替代|估算|外推|假定",
         provenance, re.I))
@@ -76,7 +81,8 @@ def select_fields(card, varying, at_K, reference_K):
     """Freeze columns independently at a specified K, retaining fraction endpoints."""
     require(card.converted_reference_K in (None, reference_K), "Reload CTE for the selected reference.")
     fields = ("E_GPa", "nu", "cte_ppm")
-    require(set(varying) <= set(fields), "Unknown temperature property.")
+    extra = tuple(card.orthotropic.model_dump()) if card.orthotropic_T else ()
+    require(set(varying) <= set(fields+extra), "Unknown temperature property.")
     temperatures = sorted({r.K for r in card.rows})
     if len(temperatures) == 1:
         return card
@@ -92,7 +98,14 @@ def select_fields(card, varying, at_K, reference_K):
             rows += [r.model_copy(update=frozen) for r in group]
         else:
             rows.append(group[0].model_copy(update=dict(frozen, K=at_K)))
-    for key in fields:
+    data = card.model_dump()
+    if extra:
+        fixed = {k:float(np.interp(at_K,temperatures,[getattr(r,k) for r in card.orthotropic_T]))
+                 for k in extra if k not in varying}
+        directional = [r.model_copy(update=fixed) for r in card.orthotropic_T]
+        data["orthotropic"] = directional[0].model_dump(exclude={"K"})
+        data["orthotropic_T"] = directional if varying else []
+    for key in fields+extra:
         provenance["selection." + key] = "vary" if key in varying else f"freeze {at_K:g} K"
-    return Material.model_validate({**card.model_dump(), "rows": rows, "property_sources": provenance,
+    return Material.model_validate({**data, "rows": rows, "property_sources": provenance,
                                     "converted_reference_K": reference_K})

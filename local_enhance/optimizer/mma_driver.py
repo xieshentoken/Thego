@@ -24,6 +24,7 @@ from .geometry import ZONE_CHIP, ZONE_HS
 from .local_fraction import enforce_local_bounds, local_fraction_stats
 from .manufacturing_export import MANUFACTURING_CSV, write_voxel_distribution
 from .materials import MaterialPrecheckError
+from .material_gradient import Gradient
 from .mma import MMA
 from .projection import MultiLevelProjection, grayness, snap_to_levels
 from .uniform_comparison import uniform_comparison, uniform_fractions
@@ -557,6 +558,7 @@ def run_problem2(backend: Backend, cfg: Config, pre: dict, max_iter: int | None 
     V_budget = pre["V_budget_mm3"] * 1e-9
     dTs = max(pre["T_KS_Cu"] - pre["T_KS_best"], 1e-3)
     hist: list[IterRecord] = []
+    gradient = Gradient.for_run(backend, cfg)
     discrete_shortcut = None
     if pre.get("trivial"):
         fraction = pre["v_trivial"]
@@ -602,6 +604,11 @@ def run_problem2(backend: Backend, cfg: Config, pre: dict, max_iter: int | None 
         for k in range(n_it + 1):
             ev = backend.evaluate(x, proj)
             f0 = (ev.T_ks - pre["T_KS_best"]) / dTs
+            df = ev.dTks_dx / dTs
+            if gradient is not None:
+                penalty, derivative = gradient.penalty(ev.vd_phys)
+                f0 += penalty / dTs
+                df = df + backend.pullback(x, proj, derivative) / dTs
             g = ev.V_dia / V_budget - 1.0
             change, converged = stop.update(k, ev.vd_phys, f0, g <= 1e-3)
             rec = IterRecord(it_glob, phase, beta or 0.0, ev.T_max, ev.T_ks, ev.V_dia * 1e9,
@@ -613,7 +620,7 @@ def run_problem2(backend: Backend, cfg: Config, pre: dict, max_iter: int | None 
                 callback(rec, ev)
             if converged or k == n_it:
                 break
-            x = mma.update(x, f0, ev.dTks_dx / dTs, g, ev.dV_dx / V_budget)
+            x = mma.update(x, f0, df, g, ev.dV_dx / V_budget)
             it_glob += 1
         if beta is None and from_continuous is None:
             continuous, continuous_raw = ev, x.copy()
@@ -745,7 +752,14 @@ def finalize(backend: Backend, cfg: Config, res: OptResult, out_dir: Path, *,
         v_final = enforce_local_bounds(vp, cfg.v_min, cfg.v_max, cfg.v_min_mode,
                                        composite_v_max=cfg.composite_v_max)
     repair = None
-    if q_levels and res.mode == "problem2" and not res.trivial:
+    gradient = Gradient.for_run(backend, cfg) if res.mode == "problem2" else None
+    if gradient is not None:
+        budget = res.pre["V_budget_mm3"] * 1e-9
+        snapped = v_final
+        v_final = gradient.repair(vp, backend.V_design, q_levels, budget)
+        repair = {"kind": "xy_budget", "changed_voxels": int(np.sum(v_final != snapped))}
+        ev_f = backend.evaluate(v_final, None, need_grad=True, apply_filter=False)
+    elif q_levels and res.mode == "problem2" and not res.trivial:
         budget = res.pre["V_budget_mm3"] * 1e-9
         v_final, ev_f, steps = repair_budget(backend, v_final, q_levels, budget)
         if steps:
@@ -853,6 +867,13 @@ def finalize(backend: Backend, cfg: Config, res: OptResult, out_dir: Path, *,
         budget = res.pre["V_budget_mm3"]
         budget_ok = V_dia * 1e9 <= budget * (1 + 1e-6)
         vf.update(V_budget_mm3=budget, constraint_satisfied=bool(budget_ok and local["within_bounds"]))
+        if gradient is not None:
+            check = gradient.audit(ev_f.vd_phys)
+            vf["xy_gradient"] = check
+            if not np.array_equal(ev_f.vd_phys, v_final) or not vf["constraint_satisfied"] or (
+                    gradient.hard and check["violations"]):
+                raise ValueError("Final gradient design failed physical verification.")
+            log.info("Verified XY transitions: %s", check)
         if not budget_ok:
             log.warning("Stage 2 | snapping to levels exceeds the budget by %.3f mm^3", V_dia * 1e9 - budget)
 

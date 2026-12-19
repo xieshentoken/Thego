@@ -478,7 +478,7 @@ def _make_cfg(body: ConfigBody) -> Config:
 @app.get("/")
 def index() -> HTMLResponse:
     page = (STATIC / "index.html").read_text().replace("{{version}}", __version__)
-    return HTMLResponse(page.replace("{{material_review}}", "2"))
+    return HTMLResponse(page.replace("{{material_review}}", "2").replace("{{mechanical_curves}}", "1"))
 
 
 @app.post("/api/preview")

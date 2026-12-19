@@ -219,8 +219,8 @@ test("source picker keeps project entries and asks to relink an active imported 
 });
 test("analyzer assets are served as a consistent version",()=>{
   const assets=Array.from(code("analyzer.html").matchAll(/"\/static\/(analyzer[^"]+)"/g),m=>m[1]);
-  assert.equal(assets.length,24);
-  assert.ok(assets.every(path=>path.endsWith("?v=20")));
+  assert.equal(assets.length,25);
+  assert.ok(assets.every(path=>path.endsWith("?v=21")));
 });
 
 test("small velocity changes keep a separate linear arrow scale across every selected region",()=>{
@@ -580,4 +580,15 @@ test("motion restores full resolution, pins and cached vector overlays at rest",
   assert.equal(view.frame.glyphs.data,arrows);
   P.draw(view,cam,{...cfg,multiplier:2});
   assert.notEqual(view.frame.glyphs.data,arrows);
+});
+
+test("design-only fields stay available alongside fixed solids without inventing values",()=>{
+  const plate={id:"plate",fields:[{id:"T"},{id:"vd"},{id:"xy_jump"},{id:"exclusive"}]};
+  const chip={id:"chip",fields:[{id:"T"}]};
+  const both=[chip,plate];
+  const ids=items=>Array.from(items,r=>r.id);
+  assert.deepEqual(ids(D.bodyFields(both,both,false)),["T","vd","xy_jump"]);
+  assert.deepEqual(ids(D.bodyFields(both,[chip],false)),["T","vd","xy_jump"]);
+  assert.deepEqual(ids(D.patchSelection(both,both,"xy_jump","T")),["plate"]);
+  assert.deepEqual(ids(D.patchSelection(both,[plate],"T","xy_jump")),["chip","plate"]);
 });

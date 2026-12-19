@@ -61,10 +61,18 @@ def store_upload(upload: UploadFile, path: Path, limit: int) -> None:
             output.write(chunk)
 
 
+class XYGradient(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["hard", "soft"]
+    jump_pp: FiniteFloat = Field(strict=True, gt=0, le=100)
+    weight_K: FiniteFloat = Field(default=1.0, strict=True, gt=0, le=10000)
+
+
 class DiamondLevels(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     levels: list[Annotated[FiniteFloat, Field(strict=True)]] = Field(min_length=1)
+    xy_gradient: XYGradient | None = None
 
 
 class DiamondOptimization(BaseModel):
@@ -174,6 +182,11 @@ def baseline_config(raw: dict, local: DiamondOptimization | None) -> dict:
         p2.pop("levels", None)
         if local.problem2 is not None:
             p2["levels"] = local.problem2.levels
+            if "xy_gradient" in local.problem2.model_fields_set:
+                if local.problem2.xy_gradient is None:
+                    p2.pop("xy_gradient", None)
+                else:
+                    p2["xy_gradient"] = local.problem2.xy_gradient.model_dump()
         if "quantize_levels" in local.model_fields_set:
             raw.setdefault("output", {})["quantize_levels"] = local.quantize_levels
     return load_config(None, raw).raw
@@ -196,6 +209,9 @@ def diamond_controls(optimization: dict) -> dict:
                                             allow_pure_diamond=separate.get("allow_pure_diamond", False))
         except (TypeError, ValueError, OverflowError):
             levels = []
+    control = optimization.get("problem2", {}).get("xy_gradient")
+    if control:
+        separate["xy_gradient"] = control
     return {"v_min": v_min, "v_max": v_max, "v_min_mode": mode, "levels": levels, **separate}
 
 

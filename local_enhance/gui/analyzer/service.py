@@ -53,6 +53,7 @@ def stamp(src):
     if src["solver"] == catalog.CCX:
         d = folder / "recheck" if src["stage"] == "recheck" else folder
         paths.extend(ccx.transfer_paths(src))
+        paths.extend(ccx.transitions.mechanics_paths(src))
         paths.extend((folder / "analysis.json", d / "fields.npz", d / "solve.inp"))
     else:
         # No recursive walk through simulation times. Only the bound checkpoint and shared mesh matter.
@@ -318,6 +319,15 @@ class Service:
                         saved = ccx.verified_scalars(src, options["dataset"], self.disk, q.field)
                         self.remember(saved_key, saved)
                     options["scalars"] = saved
+            if q.field in ccx.transitions.LABELS:
+                def material_cache(loader):
+                    saved_key = (src["id"], q.region, "material_fields", key[-1])
+                    if saved_key in self.cache:
+                        self.cache.move_to_end(saved_key)
+                        return self.cache[saved_key]
+                    pending[saved_key] = loader()
+                    return pending[saved_key]
+                options["material_cache"] = material_cache
             if tensor or with_tensor:
                 options["with_tensor"] = True
             value = ccx.load(src, q.region, "Sxx" if tensor else q.field, q.side, **options).validate()
@@ -387,6 +397,13 @@ class Service:
             a=revision(q.a, initial), b=revision(q.b, other) if other is not None else None
         )
         return info, plots, {"a": ma, "b": mb}
+
+    def tensor_fields(self, key):
+        src = self.lookup(key)
+        cached = self._structural(src, stamp(src)).get("dataset")
+        if cached is not None:
+            return cached.fields
+        return ccx.read(src).fields
 
     def revisions(self, q):
         with self.lock:

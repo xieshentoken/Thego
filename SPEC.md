@@ -369,3 +369,37 @@ liq-demo,mu,exponential,,290,370,0.00001,1400,,,Pa*s
 - 材料预检、工程预检和力学任务使用同一载荷解析。对于已导入的原生共享四面体热应力记录，须按算例、研究、来源路径、迭代步和原生传递标记唯一命中。普通 FEM 记录仍走原验证流程。FEM 校验失败不会触发原生传递。
 - 复核原始输入清单、STEP、母网格、研究快照、温度及 betavSolid。由底板与翅片分区、已存均匀配方或制造表还原组分，重新投影节点温度，并与原力学归档的网格、组分和温度逐项核对。热应力模型的体积分数分母使用已核对的底板体积。缺原生凭据的均匀底板禁止按纯铜处理。复算保留原分析标识，复算产物不能作为额外原生来源。
 - 原始材料卡、项目配置、归档格式、页面布局均保持。新逻辑只支持带上述传递依据的单底板稳态算例。力学参数的估算、强度和适用温区限制继续有效。
+
+## 温变材料和强度
+- 沿用现有力学入口、材料修订及独立工况。新增参数可选，不原地迁移或覆盖旧卡、旧请求或结果。新增参考库按需选择。A 对应实物，B 同牌号状态，C 相近文献，D 模型估计。等级属于参数，限定来源、状态和适用温区，C/D 禁止工程提交。未知牌号不可自动匹配。历史数据只读。
+- 温度 K、E/G 单位 GPa、强度 MPa、热膨胀 ppm/K。输入求解器时采用 N、mm、MPa、K。热膨胀按无应力温度重算割线。定值与温变可并存。强度和塑性不能用弹性参数推断。抗弯仅记录实验值。室温单点只适用于对应温度，明确提供常数适用范围时才可扩展。无范围的旧式标量保留历史诊断，不能据此判合格。
+- CSV 批量导入先整批校验与预览，再显式保存不可变卡。拒绝不完整温度网格、错单位、矛盾参数或来源缺失。仅对覆盖载荷的强度计算利用率。屈服取 von Mises，脆性拉压分别取正负主应力。方向材料可按局部轴独立评估，界面破坏及疲劳不在本阶段。报告峰值单元、位置、温度、许用值与利用率。无数据不显示安全。
+- 正交材料按温度完整输入三向 E、G、泊松比及热膨胀，轴定义使用 STEP 全局坐标中的局部 1、2 方向。校验正定性与方向合法性。塑性输入使用真应力和从零起的等效塑性应变，逐温度校验。均质化只能作为有假设说明的等效材料，不替代实际封装认证。
+
+
+### 参考包与交换接口
+
+**操作**　Material library → Mechanical cards → Material references 或 Import CSV → 查看预览 → Import all revisions。预览可以下载 CSV，取消不写入。选中修订后用 Edit copy 编辑，Export draft 导出单张。Thermal stress → Materials → Library 对指定实体 Assign，可冻结部分列并 Validate load。保存材料修订、保存工况及提交作业分别操作，均不修改原卡和历史结果。新的力学 CSV 与热物性 CSV 独立。可从材料库预览中导出参考包。没有证据支持把特定状态的铜或完整硅自动分配给实际封装。
+
+**存储与兼容**　GET /api/mechanics/cards 合并读取 mechanics 根层、v2、v3，文件名为规范化 JSON 内容指纹。新批次和含证据、方向、强度的新修订存入 v3，按指纹去重，不覆盖既有文件。工程审查会拒绝估算或证据含 C/D 的卡。选取高级卡请使用应力计算材料入口，避免向 STEP 投影时丢失方向、强度及证据温区。旧版服务不识别 v3。回退程序时保留 v3 及新设置，使用原版设置副本，不能将含新字段的请求交给旧服务。旧式单点强度在读取原历史报告时保持其记录，新计算按采样温度处理。需要常数区间时在 valid_K 声明，须覆盖测量点并受证据上下限约束。
+
+**接口**　GET /api/mechanics/references 返回 CSV 和独立抗弯试验。POST /api/mechanics/export-csv 接收一张 Material。POST /api/mechanics/import-csv 首次传入 csv，仅返回经校验的 cards 与 added=0。确认时传相同 csv 及按原顺序排列的指纹数组 confirm，冲突返回 409，坏数据返回 422。整批验证通过后在同一目录暂存，逐个排他创建，用锁隔离应用内读取，写入失败仅撤回本批创建且身份一致的文件。重复导入不重复创建。该机制不保证断电时多文件事务原子性。
+
+**CSV**　UTF-8，可带 BOM，界面限制 4 MB，最多 100 张卡、30,000 行，按模板保留英文列名和单位，未用列留空。card 标识同一批内的材料，record 确定行含义。
+
+|record|内容|
+|---|---|
+|material|每卡首先一行，name、source、quality，options_json 存参考温度、坐标轴、派生信息等可选设置。|
+|elastic|K、fraction、E_GPa、nu、cte_ppm。须组成完整温度与体积分数组合。|
+|directional|E2_GPa、E3_GPa、nu13、nu23、G12_GPa、G13_GPa、G23_GPa，cte2_ppm 与 cte3_ppm 成对。定值不填 K，温变逐 K 对齐 elastic，限单一组分。|
+|strength|property 指定 yield、tension、compression，或方向判据 tension1…3、compression1…3、shear12/13/23。K 升序、stress_MPa 正值、source。单点可另填 min_K 与 max_K。|
+|hardening|stress_MPa、plastic_strain。定值不填 K，温变按 K 分组递增，组内从零开始，应变严格递增、应力不下降。与固定硬化互斥。|
+|evidence|property、grade、source、condition、min_K、max_K。启用后覆盖全部使用的弹性、膨胀、强度及硬化参数。|
+
+**来源与适用区间**　常用采样 298.15–423.15 K，T₀=298.15 K。Cu-ETP 按状态分开。[DKI 第 4、8 页](https://kupfer.de/wp-content/uploads/2019/11/Cu-ETP.pdf) 的冷加工弹性曲线和软态 Rp0.2、Rm 各自独立。软态在 25、100、200°C 的强度取图读近似值，约 ±3 MPa 仅为读图分辨率估计。R240、R290 仅在名义 20°C 登记[室温规格下限](https://www.kemper-group.com/en-uk/rolled-products/alloys/cu-etp/)，补入该温度弹性节点。固定 E、ν 及高纯铜热膨胀替代均有来源标识。屈服和抗拉不能合成塑性曲线。
+
+[Si 晶体刚度](https://sense.fas.sfu.ca/internal/Si_elastic.pdf)用室温常数与线性温度系数，热膨胀采用 [NIST](https://trc.nist.gov/cryogenics/materials/Silicon/Silicon.htm) 在该温区的高温分支。各向同性卡为 [100] 投影，单晶卡保留 C44。CVD 金刚石沿用 Element Six 瞬时热膨胀积分。另列独立[单晶金刚石刚度式 8.1](https://doi.org/10.1134/S0025654425602721)，最低 300 K，T₀=300 K，膨胀为 CVD 参考。禁止将该卡套入 298.15 K 工况。立方晶体 E₁=(C₁₁−C₁₂)(C₁₁+2C₁₂)/(C₁₁+C₁₂)，ν₁₂=C₁₂/(C₁₁+C₁₂)，G₁₂=C₄₄。复合材料沿用基体与颗粒固定模量，温变只针对热膨胀，保留历史组分 0/20/40/45/60/80/100%。[界面抗弯实验](https://doi.org/10.3390/ma12030475) 仅供对照。
+
+**方向、叠层和强度**　orthotropic_T 逐 K 存第二、第三方向常数，orthotropic 为首温度值。orientation.axis1、axis2 为两个相互垂直的非零向量。写出 *ORIENTATION 和对应实体的 *SOLID SECTION。定向时明确要求 DAT 输出全局应力，后处理再旋转至材料轴。逐方向最大正应力和剪应力独立评估，未包含相互作用或脱层。零需求不报告无穷大系数。强度按零件完整节点温区作覆盖检查，按单元中心温度插值。预测与复核分别呈现。
+
+POST /api/mechanics/laminate 接收 part（BT、Carrier、Substrate）、source、reference_K、low_K、high_K 和 2–16 层 layers（revision、mm、angle 取 0 或 90）。仅产生可编辑草稿。平层完美粘结，层间面内应变相同、法向牵引相同，分层柔度矩阵消元后按厚度加权再求等效常数，面内剪切按刚度、厚向剪切按柔度加权。保留层厚、角度与输入指纹。不能预测弯伸耦合、界面失效或未知层强度，归 D 级。

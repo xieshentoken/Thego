@@ -110,7 +110,7 @@ def test_thermal_strength_per_criterion():
     _, settings=fixture()
     mat=settings.materials[1]
     tab=StrengthLimit(points=[(300,20),(400,10)],source="analytic test")
-    mat.allowables={"tension":tab,"compression":tab,"yield":StrengthLimit(points=[(290,10)],source="test")}
+    mat.allowables={"tension":tab,"compression":tab,"yield":StrengthLimit(points=[(290,10)],source="test",valid_K=(290,400))}
     mesh=SimpleNamespace(entity=np.array([1,1]),temperature=np.array([350.,400.]),cells=np.array([[0]*4,[1]*4]))
     def checks():
         return strength_checks(mesh,{1:mat},np.array([4.,5.]),np.array([12.,-1.]),np.array([-2.,-7.]))["1"]

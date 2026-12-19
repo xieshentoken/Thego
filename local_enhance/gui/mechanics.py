@@ -23,11 +23,11 @@ from .cad_cases import case_folder
 from optimizer.cht.binding import digest
 from optimizer.cht.shared_mesh import require
 from optimizer.cht.solver import Cancelled
-from optimizer.mechanics import deck, model, solver, study
+from optimizer.mechanics import deck, model, solver, study, laminate
 from optimizer.mechanics.design import Search
 
 from . import thermal_sources as thermal
-from . import mechanics_checkpoint
+from . import mechanics_checkpoint, mechanical_import
 from .mechanics_materials import material_context, matched_revisions
 from optimizer.mechanics.review import examine, engineering_check, select_fields
 from . import provenance
@@ -46,7 +46,7 @@ class Parent(model.Input):
 
 class FieldSelection(model.Input):
     material: model.Material
-    varying: list[Literal["E_GPa", "nu", "cte_ppm"]] = Field(max_length=3)
+    varying: list[str] = Field(max_length=12)
     at_K: model.Positive
     reference_K: model.Positive
 
@@ -402,18 +402,20 @@ def router(manager, get_job):
     def records():
         return history(manager.root())
 
-    def cards_path(extended=False):
+    def cards_path(extended=False, *, current=False):
         folder = manager.root() / "plugin" / "data" / "mechanics"
-        if extended:
+        if current:
+            folder = folder / "v3"
+        elif extended:
             folder = folder / "v2"
         if folder.resolve() != folder:
             raise HTTPException(409, "Unsafe mechanical library path.")
         return folder
 
-    @api.get("/cards")
-    def cards():
+    def read_cards():
         result = {}
-        for path in sorted([*cards_path().glob("*.json"), *cards_path(True).glob("*.json")]):
+        roots = (cards_path(), cards_path(True), cards_path(current=True))
+        for path in sorted(p for folder in roots for p in folder.glob("*.json")):
             if path.is_symlink() or not re.fullmatch("[a-f0-9]{64}", path.stem):
                 continue
             try:
@@ -423,6 +425,22 @@ def router(manager, get_job):
             except (OSError, ValueError) as exc:
                 raise HTTPException(409, f"Cannot read mechanical card {path.stem[:8]}.") from exc
         return result
+
+    @api.get("/cards")
+    def cards():
+        with CASE_LOCK:
+            return read_cards()
+
+    mechanical_import.register(api, cards_path, read_cards, fingerprint, CASE_LOCK)
+
+    @api.post("/laminate")
+    def laminate_preview(body: laminate.Stack, request: Request):
+        require_workbench_origin(request)
+        try:
+            with CASE_LOCK:
+                return laminate.homogenize(body, cards())
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
 
     @api.get("/cards/{card_id}/properties")
     def card_properties(card_id: str, reference_K: float):
@@ -441,7 +459,13 @@ def router(manager, get_job):
         raw = material.model_dump(mode="json")
         key = fingerprint(raw)
         with CASE_LOCK:
-            folder = cards_path(bool(material.quality or material.property_sources or material.revision or material.allowables or (material.orthotropic and material.orthotropic.cte2_ppm is not None)))
+            if key in read_cards():
+                return {"id":key}
+            current = bool(material.orientation or material.orthotropic_T or material.evidence
+                           or material.allowables or len(material.property_sources)>16)
+            extended = bool(material.quality or material.property_sources or material.revision
+                            or (material.orthotropic and material.orthotropic.cte2_ppm is not None))
+            folder = cards_path(extended, current=current)
             folder.mkdir(parents=True, exist_ok=True)
             dest = folder / (key + ".json")
             if dest.is_symlink():
@@ -566,10 +590,10 @@ def router(manager, get_job):
             if body.settings.linear_solver == "iterative_cholesky":
                 require(len(design.backend.mesh.points_mm) <= study.DIRECT_CHECK_NODES,
                         "Large iterative studies are for sensitivity checks only.")
-            deck.preflight(design, body.settings)
+            missing = deck.preflight(design, body.settings)
             files.verify()
             return {"stamp": fingerprint(body.model_dump(mode="json", exclude={"review_stamp"})),
-                    "no_strength": [t for t, m in body.settings.materials.items() if not (m.strength_MPa or m.allowables)]}
+                    "no_strength": missing}
         except (ValueError, OSError, KeyError, TypeError) as exc:
             raise HTTPException(422, str(exc)) from exc
 

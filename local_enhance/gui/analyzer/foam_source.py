@@ -307,6 +307,10 @@ def dependency_paths(src):
             s.study / name
             for name in ("binding.json", "mother.npz", "wall-geometry.npz", "wet-addressing.npz")
         )
+        from .transitions import design_path
+        design = design_path(s.case, s.study.name, s.work.name)
+        if design:
+            paths.update((design, design.parent / "run_manifest.json", s.study / "config-snapshot.json"))
         paths.add(s.transfer / "solid.npz")
         if "baseline_iteration" in s.snapshot:
             paths.update(s.study / "baseline" / key for key in ("audit.json", "input-snapshot.json"))

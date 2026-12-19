@@ -12,7 +12,7 @@ from optimizer.cht.analyzer_vtu import geometry, read_vtu
 from optimizer.cht.foam_data import mesh_list
 from optimizer.cht.shared_mesh import require
 
-from . import heat_flux
+from . import heat_flux, transitions
 from .foam_source import Source, npz
 from .foam_source import package_files as package_files
 from .foam_wall import (
@@ -25,6 +25,8 @@ from .foam_wall import (
 from .types import Field
 
 FIELDS = {
+    **transitions.LABELS,
+    "vd": ("Diamond volume fraction", "%"),
     heat_flux.FIELD: ("Temperature + heat flux", "K"),
     "T": ("Temperature", "K"),
     "U": ("Velocity", "m/s"),
@@ -131,6 +133,8 @@ def _regions(s):
                 s.warnings.append(f"{name} · no saved cell fields at this step.")
                 continue
             volume_fields = fields.copy()
+            if native and kind == "solid":
+                volume_fields.extend(transitions.foam_keys(s, name))
             if native and "T" in fields and heat_flux.available(s, name):
                 volume_fields.append(heat_flux.FIELD)
             volumes.append(
@@ -415,7 +419,8 @@ def _load(src, s, region, field, reuse=None):
         return _projected(s, name, flux)
     native = name in s.counts
     require(
-        field in (_native_fields(s, name) if native else _archive_fields(s, name)),
+        (native and kind == "solid" and field in transitions.foam_keys(s, name))
+        or field in (_native_fields(s, name) if native else _archive_fields(s, name)),
         " ".join(s.warnings) or "Field not saved for this region.",
     )
     key = "U" if field in VELOCITY else field
@@ -428,10 +433,17 @@ def _load(src, s, region, field, reuse=None):
             def cached(part, loader):
                 return reuse(part, loader) if reuse else loader()
 
-            raw = cached(("raw", key), lambda: read_native(s.raw(name, key), s.counts[name]))
-            origin = _native_check(s, name, key, raw)
             m = cached("mesh", lambda: native_mesh(s.files(name), s.groups(name), s.counts[name]))
-            note = "Native OpenFOAM internalField · zero-based region cells · " + origin
+            if key in transitions.LABELS or key == "vd":
+                def distribution():
+                    kappa = read_native(s.raw(name, "betavSolid"), s.counts[name])
+                    return transitions.native_fields(s, name, m, kappa)
+                raw = cached("material_fields", distribution)[key]
+                note = "Design mapped to native OpenFOAM cells · checked against betavSolid. " + transitions.NOTE
+            else:
+                raw = cached(("raw", key), lambda: read_native(s.raw(name, key), s.counts[name]))
+                origin = _native_check(s, name, key, raw)
+                note = "Native OpenFOAM internalField · zero-based region cells · " + origin
         else:
             m, raw, bits = read_vtu(s.vtu(name), s.visual[name], key)
             note = f"VTU CellData · Float{bits} · archived cell order"

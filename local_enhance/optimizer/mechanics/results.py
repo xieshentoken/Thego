@@ -98,24 +98,52 @@ def warp(points, displacement):
     return (target - target.mean(axis=0)) @ axis * 1000
 
 
-def strength_checks(mesh, materials, vm, tensile, compressive):
-    """Final-load C3D4 element centroid ratios. Never extrapolate a strength limit."""
+def resolved_stress(kind, stress, ids, axes):
+    """Resolve the global Cauchy tensor on a material plane without allocating Nx3x3."""
+    i = int(kind[-1])-1
+    j = int(kind[-2])-1 if kind.startswith("shear") else i
+    x,y = axes[i],axes[j]
+    coeff = np.r_[x*y, x*np.roll(y,-1) + y*np.roll(x,-1)]
+    component = stress[ids] @ coeff
+    if i != j:
+        return np.abs(component)
+    return -component if kind.startswith("compression") else component
+
+
+def strength_checks(mesh, materials, vm, tensile, compressive, stress=None):
+    """Final-load maxima, normalized per element. A ratio is not a qualification."""
+    from .review import estimated
+
     checks = {}
     for tag, material in materials.items():
         if not material.allowables:
             continue
         ids = np.flatnonzero(mesh.entity == tag)
-        temp = mesh.temperature[mesh.cells[ids]].mean(axis=1)
+        nodal = mesh.temperature[mesh.cells[ids]]
+        temp = nodal.mean(axis=1)
         checks[str(tag)] = row = {}
+        axes = material.orientation.matrix() if material.orientation else np.eye(3)
         for kind, limit in material.allowables.items():
-            if not limit.covers(temp.min(), temp.max()):
-                row[kind] = {"ratio": None, "reason": "outside temperature range"}
+            if not limit.covers(nodal.min(), nodal.max()):
+                row[kind] = {"ratio": None, "reason": "outside temperature range",
+                             "bounds_K":list(limit.bounds)}
                 continue
             x, y = np.array(limit.points).T
-            stress = vm[ids] if kind == "yield" else (tensile[ids] if kind == "tension" else -compressive[ids])
-            ratio = np.maximum(stress, 0) / np.interp(temp, x, y)
+            if kind[-1].isdigit():
+                require(stress is not None, "Directional checks require global stresses.")
+                demand = resolved_stress(kind,stress,ids,axes)
+            else:
+                demand = vm[ids] if kind == "yield" else (tensile[ids] if kind == "tension" else -compressive[ids])
+            value = np.maximum(demand,0)
+            capacity = np.interp(temp,x,y)
+            ratio = value/capacity
+            require(np.isfinite(ratio).all(), "Invalid utilization.")
             i = ratio.argmax()
-            row[kind] = {"ratio": float(ratio[i]), "element": int(ids[i]+1), "temperature_K": float(temp[i])}
+            point = mesh.points[mesh.cells[ids[i]]].mean(axis=0).tolist() if hasattr(mesh,"points") else None
+            row[kind] = dict(ratio=float(ratio[i]),element=int(ids[i]+1),temperature_K=float(temp[i]),
+                             xyz_mm=point, demand_MPa=float(value[i]),limit_MPa=float(capacity[i]),
+                             factor=float(1/ratio[i]) if ratio[i]>0 else None,
+                             estimated=estimated(material),source=limit.source)
     return checks
 
 
@@ -161,7 +189,7 @@ def evaluate(folder, mesh, backend, settings):
         "near_support_elements": int(near.sum()),
         "p99_MPa": float(np.percentile(vm[mask], 99)),
         "strength_ratios": limits,
-        "strength_checks": strength_checks(mesh, settings.materials, vm, tensile, compressive),
+        "strength_checks": strength_checks(mesh, settings.materials, vm, tensile, compressive, stress),
         "base_p99_MPa": float(np.percentile(vm[backend.heatsink], 99)),
     }
     np.savez_compressed(
